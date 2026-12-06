@@ -18,5 +18,5 @@ Read the current state; change nothing yourself except connectors in step 3 and 
    - To turn off (local skills, anything else listed Off): show one window with `mcp__visualize__show_widget` (call `mcp__visualize__read_me` first): a "끄기" column, each item a button that toggles a check, with a done count.
    - If nothing differs, say so in one line instead.
 5. Say what was switched and what is left for the window, then ask once with `AskUserQuestion`: "다 바꿨나요?" (options: "다 바꿨어요", "아직이에요"). On "아직이에요", wait for the user to say they are done, then ask again.
-6. Only after "다 바꿨어요": write the mode so the status line shows it: `printf 'coding\n' > ~/.claude/mode`, and say so in one line.
+6. Only after "다 바꿨어요": write the mode and the chosen languages (line 2, comma-separated, e.g. `Python, C#`) so the status line shows them: `printf 'coding\nPython, C#\n' > ~/.claude/mode`, and say so in one line.
 Reply in Korean.
