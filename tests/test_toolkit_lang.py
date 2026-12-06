@@ -13,21 +13,27 @@ def names(arguments):
 
 
 class LangTest(unittest.TestCase):
-    def test_korean_and_english_any_case(self):
-        self.assertEqual(names("/파이썬"), ["Python"])
+    def test_english_only_any_case(self):
         self.assertEqual(names("/PYTHON"), ["Python"])
-        self.assertEqual(names("/c#"), ["C#"])
         self.assertEqual(names("/C#"), ["C#"])
-        self.assertEqual(names("/씨샵"), ["C#"])
-        self.assertEqual(names("/Java /자바"), ["Java"])
+        self.assertEqual(names("/Java /java"), ["Java"])
+        r = lang.parse("/파이썬 fix")
+        self.assertEqual(r["languages"], [])
+        self.assertEqual(r["unknown"][0]["word"], "/파이썬")
+
+    def test_two_languages_max_frameworks_unlimited(self):
+        r = lang.parse("/python /go /rust /go /fastapi /spring /react /django")
+        self.assertEqual(names("/python /go /rust"), ["Python", "Go"])
+        self.assertEqual(r["ignored"], ["Rust"])
+        self.assertEqual(r["frameworks"], ["FastAPI", "Spring Boot", "React", "Django"])
 
     def test_frameworks_come_with_language(self):
         self.assertEqual(lang.parse("/java")["languages"][0]["frameworks"], ["Spring Boot"])
 
     def test_misspelling_is_asked_not_guessed(self):
-        r = lang.parse("/파이선 fix it")
+        r = lang.parse("/pyton fix it")
         self.assertEqual(r["languages"], [])
-        self.assertEqual(r["unknown"][0]["word"], "/파이선")
+        self.assertEqual(r["unknown"][0]["word"], "/pyton")
         self.assertIn("Python", r["unknown"][0]["suggest"])
         self.assertEqual(r["task"], "fix it")
 

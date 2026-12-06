@@ -31,6 +31,12 @@
 - /document and /code are byte-identical to /문서 and /코딩; reruns changed nothing.
 - Files changed: setup/commands/{문서,document,코딩,code}.md, the same four under templates/basic/.claude/commands/, docs/SESSION_NOTES.md.
 
+## 2c. Added later 2026-12-06 (uncommitted)
+- lang.py: English words only (Korean removed), `/spring`-style framework words (top-level `frameworks`), max 2 languages (`ignored`), frameworks unlimited.
+- find.py: cached `npx skills find` (7 days, `--fresh`), cache `~/.claude/toolkit-cache.json`; commands use it.
+- switch.py `base` kind = reset; `/기본` command (Korean) calls it. Commands also check connectors with `session_connectors_status` and report audits in one line per skill.
+- Tests 63 OK. Live copies in `~/.claude` updated; not committed/released.
+
 ## 3. Pushed (main == origin/main)
 - a13aa18 1.7.0: toolkit switches skills by task kind (switch.py)
 - 2214d39 /문서 and /코딩 commands switch skills, plugins, connectors, account skills

@@ -1,57 +1,80 @@
-"""Find programming languages named in /code arguments, such as `/code /파이썬 fix the bug`.
+"""Find languages and frameworks named in /code arguments, such as `/code /python /fastapi fix the bug`.
 
   python3 lang.py "<arguments>"
 
-A language is a word that starts with `/` (for example `/python`, `/파이썬`, `/C#`). Case does not
-matter. Only official names count: the English name or its standard Korean spelling. Anything else
-(for example `/파이선`) is not guessed: it is listed under `unknown` with the closest names, so the
-caller asks the user. Words with a second `/` (paths) are not languages.
+A language or framework is a word that starts with `/` (for example `/python`, `/C#`, `/spring`).
+Case does not matter. Only official English names count (Korean spellings are not accepted). Anything
+else is not guessed: it is listed under `unknown` with the closest names, so the caller asks the user.
+Words with a second `/` (paths) are not languages. At most MAX_LANGUAGES (2) languages are kept, the
+first ones; the rest are listed under `ignored`. Frameworks have no limit.
 
-Prints one JSON object: {"languages": [{"name", "frameworks"}], "unknown": [{"word", "suggest"}],
-"task": the arguments without the language words}.
+Prints one JSON object: {"languages": [{"name", "frameworks"}], "frameworks": [name],
+"unknown": [{"word", "suggest"}], "ignored": [name], "task": the arguments without those words}.
 """
 import difflib
 import json
 import re
 import sys
 
+MAX_LANGUAGES = 2
 # name: (accepted words, leading frameworks, best first)
 LANGUAGES = {
-    "Python": (["python", "파이썬"], ["FastAPI", "Django"]),
-    "Java": (["java", "자바"], ["Spring Boot"]),
-    "C#": (["c#", "csharp", "씨샵", "시샵"], ["ASP.NET Core", ".NET"]),
-    "JavaScript": (["javascript", "js", "자바스크립트"], ["Node.js", "React"]),
-    "TypeScript": (["typescript", "ts", "타입스크립트"], ["Next.js", "React"]),
-    "Go": (["go", "golang", "고"], ["Gin"]),
-    "Rust": (["rust", "러스트"], ["Axum", "Tokio"]),
-    "Kotlin": (["kotlin", "코틀린"], ["Spring Boot", "Ktor"]),
-    "Swift": (["swift", "스위프트"], ["SwiftUI"]),
-    "C++": (["c++", "cpp", "씨플러스플러스", "시플러스플러스"], ["Qt"]),
+    "Python": (["python"], ["FastAPI", "Django"]),
+    "Java": (["java"], ["Spring Boot"]),
+    "C#": (["c#", "csharp"], ["ASP.NET Core", ".NET"]),
+    "JavaScript": (["javascript", "js"], ["Node.js", "React"]),
+    "TypeScript": (["typescript", "ts"], ["Next.js", "React"]),
+    "Go": (["go", "golang"], ["Gin"]),
+    "Rust": (["rust"], ["Axum", "Tokio"]),
+    "Kotlin": (["kotlin"], ["Spring Boot", "Ktor"]),
+    "Swift": (["swift"], ["SwiftUI"]),
+    "C++": (["c++", "cpp"], ["Qt"]),
     "C": (["c"], []),
     "PHP": (["php"], ["Laravel"]),
-    "Ruby": (["ruby", "루비"], ["Ruby on Rails"]),
-    "Dart": (["dart", "다트"], ["Flutter"]),
+    "Ruby": (["ruby"], ["Ruby on Rails"]),
+    "Dart": (["dart"], ["Flutter"]),
     "SQL": (["sql"], ["PostgreSQL"]),
 }
+# name: accepted words
+FRAMEWORKS = {
+    "FastAPI": ["fastapi"], "Django": ["django"], "Flask": ["flask"],
+    "Spring Boot": ["spring", "springboot"], "ASP.NET Core": ["aspnet", "asp.net"], ".NET": ["dotnet", ".net"],
+    "Node.js": ["node", "nodejs", "node.js"], "React": ["react"], "Vue": ["vue"], "Angular": ["angular"],
+    "Next.js": ["next", "nextjs", "next.js"], "Express": ["express"], "NestJS": ["nest", "nestjs"],
+    "Gin": ["gin"], "Axum": ["axum"], "Tokio": ["tokio"], "Ktor": ["ktor"], "SwiftUI": ["swiftui"],
+    "Qt": ["qt"], "Laravel": ["laravel"], "Ruby on Rails": ["rails"], "Flutter": ["flutter"],
+    "PostgreSQL": ["postgres", "postgresql"],
+}
 WORDS = {w: name for name, (words, _) in LANGUAGES.items() for w in words}
+FRAMEWORK_WORDS = {w: name for name, words in FRAMEWORKS.items() for w in words}
 TOKEN = re.compile(r"^/([^/\s]+)$")
 
 
 def parse(arguments):
-    languages, unknown, rest = [], [], []
+    languages, frameworks, unknown, ignored, rest = [], [], [], [], []
     for word in arguments.split():
         m = TOKEN.match(word)
         if not m:
             rest.append(word)
             continue
         key = m.group(1).lower()
-        name = WORDS.get(key)
-        if name is None:
-            suggest = sorted({WORDS[w] for w in difflib.get_close_matches(key, WORDS, n=3, cutoff=0.5)})
+        if key in WORDS:
+            name = WORDS[key]
+            if name in [l["name"] for l in languages] or name in ignored:
+                continue
+            if len(languages) >= MAX_LANGUAGES:
+                ignored.append(name)
+            else:
+                languages.append({"name": name, "frameworks": LANGUAGES[name][1]})
+        elif key in FRAMEWORK_WORDS:
+            if FRAMEWORK_WORDS[key] not in frameworks:
+                frameworks.append(FRAMEWORK_WORDS[key])
+        else:
+            known = {**WORDS, **FRAMEWORK_WORDS}
+            suggest = sorted({known[w] for w in difflib.get_close_matches(key, known, n=3, cutoff=0.5)})
             unknown.append({"word": word, "suggest": suggest})
-        elif name not in [l["name"] for l in languages]:
-            languages.append({"name": name, "frameworks": LANGUAGES[name][1]})
-    return {"languages": languages, "unknown": unknown, "task": " ".join(rest)}
+    return {"languages": languages, "frameworks": frameworks, "unknown": unknown, "ignored": ignored,
+            "task": " ".join(rest)}
 
 
 if __name__ == "__main__":

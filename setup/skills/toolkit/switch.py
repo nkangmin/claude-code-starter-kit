@@ -6,6 +6,7 @@ Reads `kinds` from toolkit.json: {"<kind>": {"skills": [...], "plugins": [...],
 "connectors": [...], "account_skills": [...]}}. Skills of this kind go on (moved from
 skills-off/ to skills/); skills listed only under other kinds, or listed in `installed` but not picked for this
 kind, go off (moved to skills-off/).
+The kind "base" resets: everything of every kind goes off.
 Plugins go on or off the same way with `claude plugin enable|disable`. Items in `keep` never
 go off. Without --apply it only prints the plan. Prints one JSON object: skills_on,
 skills_off, missing (listed but not installed), plugins_on, plugins_off, plugin_errors,
@@ -22,10 +23,11 @@ from pathlib import Path
 
 def plan(config, kind, installed_on, installed_off):
     kinds = config.get("kinds", {})
-    if kind not in kinds:
-        raise KeyError(f"unknown kind {kind!r}; known: {sorted(kinds)}")
+    if kind not in kinds and kind != "base":
+        raise KeyError(f"unknown kind {kind!r}; known: {sorted(kinds)} or 'base'")
     keep = set(config.get("keep", []))
-    mine = kinds[kind]
+    # "base" is the reset: no kind of its own, so every kind's items go off.
+    mine = kinds.get(kind, {})
     others = [v for k, v in kinds.items() if k != kind]
 
     def other(field):

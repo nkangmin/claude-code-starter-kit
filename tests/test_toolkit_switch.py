@@ -21,6 +21,14 @@ CONFIG = {
 
 
 class SwitchTest(unittest.TestCase):
+    def test_base_turns_everything_off(self):
+        r = switch.plan(CONFIG, "base", ["code-review", "tech-writing", "find-skills", "shared"], [])
+        self.assertEqual(r["skills_on"], [])
+        self.assertEqual(r["skills_off"], ["code-review", "tech-writing"])
+        self.assertEqual(r["plugins_off"], ["github@x"])
+        self.assertEqual(r["connectors_off"], ["GitHub", "Google Drive", "Notion"])
+        self.assertEqual(r["account_skills_off"], ["docx", "pdf"])
+
     def test_docs_turns_coding_off(self):
         r = switch.plan(CONFIG, "docs", ["code-review", "debug", "find-skills", "shared"], ["tech-writing"])
         self.assertEqual(r["skills_on"], ["tech-writing"])
