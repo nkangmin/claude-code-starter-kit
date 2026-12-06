@@ -1,8 +1,8 @@
-# SESSION_NOTES (2026-12-05 handoff, 7)
+# SESSION_NOTES (2026-12-06 handoff, 8)
 
 ## 1. Request and constraints
-- `/문서` · `/document` switches tools to the docs kind; `/코딩` · `/code` to the coding kind. Each turns that kind's connectors, plugins and skills on and the other kind's off. Skills are not fixed; each run uses find-skills and keeps only official ones (owner in trusted_owners, installs >= 1000), one per purpose, at most 8.
-- `/코딩` has a language step (`/파이썬`, `/C#` ...) parsed by `toolkit/lang.py`.
+- `/document` switches tools to the docs kind; `/code` to the coding kind (the Korean `/문서`·`/코딩` were removed 2026-12-06). Each turns that kind's connectors, plugins and skills on and the other kind's off. Skills are not fixed; each run uses find-skills and keeps only official ones (owner in trusted_owners, installs >= 1000), one per purpose, at most 8.
+- `/code` has a language step (`/파이썬`, `/C#` ...) parsed by `toolkit/lang.py`.
 - Constraints: answer in Korean; verify before reporting; minimal changes; tests for branching/parsing; release with `python3 tools/release.py "..."`; never type passwords or tokens; no `-y`/`--bypass-audit` on skill installs; changing claude.ai account settings needs the user's yes each time. Auto mode refuses `launchctl setenv` and Keychain writes, so the user runs those.
 
 ## 2. State
@@ -17,6 +17,12 @@
 - `~/.claude/settings.json` (backup `settings.json.bak-20261205`): bashOutputMaxChars=6000, env MAX_MCP_OUTPUT_TOKENS=6000, CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS=8000, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50.
 - All 11 `autoCompactWindow` entries in `~/.claude/settings.json` raised 150000 → 400000. With CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50, compaction still fires near 200k; remove or raise that override to use the full 400k.
 - `SESSION_NOTES.md` at repo root is git-excluded (`.git/info/exclude`); the tracked copy is `docs/SESSION_NOTES.md`.
+
+## 2a. Added 2026-12-06
+- Status line: `switch.py --apply [--lang "Python/FastAPI"]` writes `~/.claude/mode`; mod `mods/usage-line-mode` (marketplace `playbook-mods`, installed with `install.py --apply --mods`) shows mode, languages, 5h and weekly usage with reset time. Original usage-line (claude.ai account plugin) was turned off by the user.
+- `install.py --agents` seeds `~/.claude/toolkit.json` if missing and copies `lang.py`; `switch.py` explains a missing config.
+- `kinds.<kind>.pinned: true` skips the fresh skill pick; `kinds.<kind>.app_plugins {on, off}` is printed as a checklist (claude.ai plugins cannot be switched by Claude; Claude cannot operate its own app). Docs kind saved with 14 items.
+- Open: skills now count as plugins in the app's plugin tab; how the app toggles local skills is unverified. Coding kind has no app_plugins yet.
 
 ## 2b. Decisions (this session)
 - /코딩 e2e: the user chose option B — replace the four non-official coding skills with official picks, because the commands' rule is official-only.

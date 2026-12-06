@@ -1,4 +1,4 @@
-"""Find programming languages named in /코딩 (/code) arguments, such as `/코딩 /파이썬 fix the bug`.
+"""Find programming languages named in /code arguments, such as `/code /파이썬 fix the bug`.
 
   python3 lang.py "<arguments>"
 
