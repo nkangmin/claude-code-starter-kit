@@ -64,13 +64,13 @@ python3 install.py --check
 [playbook_stop.py](../../setup/hooks/playbook_stop.py)를 더한다. 턴에서 코드 파일(`.md`, `.json` 같은 메모 제외)을 고치고 마지막 수정 뒤 명령을 하나도 안 돌렸으면, 확인을 돌리거나 검증 안 한 것을 말하라고 한 번 묻는다. 두 번 연속 막지는 않는다(`stop_hook_active`). 드물게 걸리고(아래) 늦을 수 있는 기록으로 판단해서 기본값이 아니다.
 
 ## `--agents` (선택)
-[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/searcher.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/team`, `/handoff`, `/kit-init`, `/hf-models` 스킬과 `/document`, `/code` 명령(커넥터, 플러그인, 스킬을 읽고 무엇을 켜고 끌지 창에 보여 주며, 커넥터는 승인을 받아 바꾼다). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
+[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/searcher.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/team`, `/handoff`, `/kit-init`, `/hf-models` 스킬과 `/document`, `/coding` 명령(커넥터, 플러그인, 스킬을 읽고 무엇을 켜고 끌지 창에 보여 주며, 커넥터는 승인을 받아 바꾼다). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
 
 ## 전체 구성 (만든 사람이 쓰는 그대로)
 이 킷을 만든 컴퓨터가 쓰는 구성이다. 단계마다 선택이다.
 1. `python3 install.py --apply --lang ko --agents`(규칙, 훅, 상태 줄, 팀, 스킬) 후 `python3 install.py --check`.
 2. Node.js 22.20+(관리자 권한 없이 설치하는 법은 [08](08-skills.md)) 후 `npx skills add vercel-labs/skills -s find-skills -g -a claude-code`(SKILL.md를 먼저 읽고, `-y` 없이).
-3. claude.ai나 데스크톱 앱의 커넥터: Hugging Face는 켜고, 나머지는 작업에 필요할 때만([07](07-mcp.md)). `/document`와 `/code`가 무엇을 바꿀지 보여 주고, 커넥터는 승인을 받아 바꾼다.
+3. claude.ai나 데스크톱 앱의 커넥터: Hugging Face는 켜고, 나머지는 작업에 필요할 때만([07](07-mcp.md)). `/document`와 `/coding`이 무엇을 바꿀지 보여 주고, 커넥터는 승인을 받아 바꾼다.
 4. Intel Mac에서 Hugging Face 모델을 로컬로 돌릴 때: 따로 만든 Python 3.12 가상환경(예: `uv python install 3.12`)에 `torch`, `transformers<4.50`, `numpy<2`. `/hf-models`가 먼저 확인한다.
 일부러 저장소에 넣지 않은 것: `~/.claude/CLAUDE.md`의 개인 줄, 테마·알림 설정, 로그인.
 

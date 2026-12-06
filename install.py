@@ -46,7 +46,7 @@ MOD_COMMANDS = [["plugin", "marketplace", "add", str(MODS_SOURCE)],
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
 TEAM = ["agents/searcher.md", "agents/implementer.md", "agents/reviewer.md", "agents/web-reader.md",
         "skills/team/SKILL.md", "skills/handoff/SKILL.md", "skills/kit-init/SKILL.md", "skills/hf-models/SKILL.md",
-        "commands/document.md", "commands/code.md"]
+        "commands/document.md", "commands/coding.md"]
 
 
 def installed_path(root, key):

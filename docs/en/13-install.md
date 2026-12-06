@@ -64,13 +64,13 @@ Everything in the table of [10](10-token-saving.md). It removes features (bundle
 Adds [playbook_stop.py](../../setup/hooks/playbook_stop.py): when a turn edited code files (not `.md`, `.json` and other notes) and ran no command after the last edit, Claude is asked once to run a check or say what was not verified. It never blocks twice in a row (`stop_hook_active`). Not in the default because it rarely fires (see below) and judges from the log, which can lag.
 
 ## `--agents` (opt-in)
-Copies the task-sized team from [templates/basic](../../templates/basic) into `~/.claude` so it works in every project: `agents/searcher.md` (haiku), `agents/implementer.md` (sonnet), `agents/reviewer.md` (sonnet, opus for risky diffs), `agents/web-reader.md` (sonnet, returns only the answer from web pages), and the `/team`, `/handoff`, `/kit-init`, `/hf-models` skills, and the `/document` and `/code` commands (they read your connectors, plugins and skills and show what to turn on and off in a window; connectors are switched with approval). Tracked in the manifest like the hooks; `--check` reports edits and `--uninstall` removes them. A project's own agent of the same name wins over these. See [12](12-model-selection.md).
+Copies the task-sized team from [templates/basic](../../templates/basic) into `~/.claude` so it works in every project: `agents/searcher.md` (haiku), `agents/implementer.md` (sonnet), `agents/reviewer.md` (sonnet, opus for risky diffs), `agents/web-reader.md` (sonnet, returns only the answer from web pages), and the `/team`, `/handoff`, `/kit-init`, `/hf-models` skills, and the `/document` and `/coding` commands (they read your connectors, plugins and skills and show what to turn on and off in a window; connectors are switched with approval). Tracked in the manifest like the hooks; `--check` reports edits and `--uninstall` removes them. A project's own agent of the same name wins over these. See [12](12-model-selection.md).
 
 ## Full setup (what the maintainer runs)
 Everything below is what the machine that wrote this kit uses; each step is optional.
 1. `python3 install.py --apply --lang ko --agents` (rules, hooks, status line, team, skills), then `python3 install.py --check`.
 2. Node.js 22.20+ ([08](08-skills.md) shows an install without admin rights), then `npx skills add vercel-labs/skills -s find-skills -g -a claude-code` (read the SKILL.md first; no `-y`).
-3. Connectors in claude.ai or the desktop app: Hugging Face on; others only when a task needs them ([07](07-mcp.md)). `/document` and `/code` show which to switch; connectors are switched with approval.
+3. Connectors in claude.ai or the desktop app: Hugging Face on; others only when a task needs them ([07](07-mcp.md)). `/document` and `/coding` show which to switch; connectors are switched with approval.
 4. For local Hugging Face models on an Intel Mac: a separate Python 3.12 venv (for example `uv python install 3.12`) with `torch`, `transformers<4.50` and `numpy<2`; `/hf-models` checks this first.
 Not in the repo on purpose: personal lines in `~/.claude/CLAUDE.md`, theme and notification settings, and sign-ins.
 

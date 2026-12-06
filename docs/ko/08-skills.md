@@ -24,7 +24,7 @@ argument-hint: "[round]"
 ## Absolute rules
 - Never overturn a VETO or skip the check.
 ```
-일반 프로젝트용 `/team`(작업 크기 판단과 에이전트 구성 제안)과 `/handoff`(인계 노트), `/kit-init`(확인한 명령으로 짧은 프로젝트 CLAUDE.md), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기 코드), 그리고 `/document`, `/code` 명령은 [templates/basic](../../templates/basic)에 있다.
+일반 프로젝트용 `/team`(작업 크기 판단과 에이전트 구성 제안)과 `/handoff`(인계 노트), `/kit-init`(확인한 명령으로 짧은 프로젝트 CLAUDE.md), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기 코드), 그리고 `/document`, `/coding` 명령은 [templates/basic](../../templates/basic)에 있다.
 
 **스킬 찾기** [vercel-labs/skills](https://github.com/vercel-labs/skills)(GitHub 별 약 42k)는 `find-skills` 스킬과 `skills` CLI(레지스트리 skills.sh)를 준다. Node.js 22.20+가 필요하다.
 - `npx skills find <query>`로 찾고, `npx skills add <owner/repo> -s <skill> -g -a claude-code`로 `~/.claude/skills/`에 전역 설치하고, `npx skills update`, `npx skills remove`로 갱신과 삭제를 한다.
@@ -39,13 +39,13 @@ argument-hint: "[round]"
 - `/handoff`: 인계 노트 쓰기(이 키트).
 - `/kit-init`: 확인한 명령으로 짧은 프로젝트 CLAUDE.md(이 키트).
 - `/hf-models`: Hugging Face 모델 찾기, 비교(최대 5개: 파라미터, 라이선스, gated, 다운로드 수, 갱신일), 불러오기 코드. Hugging Face 커넥터가 있으면 쓰고 없으면 공개 API를 쓴다. HF_TOKEN을 대화에서 묻지 않는다. 가중치를 받기 전에 다운로드 크기를 밝히고 OK를 기다린다(이 키트).
-- `/document`와 `/code`: 커넥터, 플러그인, 스킬을 읽고 무엇을 켜고 끌지 창에 보여 준다(커넥터는 승인을 받아 바꾼다)(이 키트).
+- `/document`와 `/coding`: 커넥터, 플러그인, 스킬을 읽고 무엇을 켜고 끌지 창에 보여 준다(커넥터는 승인을 받아 바꾼다)(이 키트).
 - plugin-dev(Anthropic): 플러그인, 에이전트, 스킬 검증.
 - code-review, Claude Security(Anthropic): 리뷰와 보안.
 - commit-commands(Anthropic): 커밋과 PR 명령.
 
 Anthropic 플러그인은 앱의 플러그인 디렉터리나 `/plugin`에서 설치한다. 커넥터는 [07](07-mcp.md)에 있다.
 
-**작업별 도구** `/document`와 `/code`는 커넥터, 플러그인, 스킬을 읽고 그 종류의 작업에 무엇을 켜고 끌지 창에 보여 준다. 커넥터는 승인을 받아 바꾼다. 아무것도 설치하지 않는다. claude.ai에서 동기화된 플러그인은 앱 창이나 claude.ai 설정에서만 바꿀 수 있다. `claude plugin details <name>`은 플러그인이 늘 차지하는 토큰 비용을 보여 준다.
+**작업별 도구** `/document`와 `/coding`은 커넥터, 플러그인, 스킬을 읽고 그 종류의 작업에 무엇을 켜고 끌지 창에 보여 준다. 커넥터는 승인을 받아 바꾼다. 아무것도 설치하지 않는다. claude.ai에서 동기화된 플러그인은 앱 창이나 claude.ai 설정에서만 바꿀 수 있다. `claude plugin details <name>`은 플러그인이 늘 차지하는 토큰 비용을 보여 준다.
 
 **한계** 한쪽만 고치면 사본끼리 어긋난다. 스킬은 지시일 뿐 아무것도 강제하지 않는다.
