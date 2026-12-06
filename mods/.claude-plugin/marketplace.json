@@ -1,0 +1,7 @@
+{
+  "name": "playbook-mods",
+  "owner": { "name": "nkangmin" },
+  "plugins": [
+    { "name": "usage-line-mode", "source": "./usage-line-mode", "description": "usage-line (daboy-dev, MIT) plus the current /코딩·/문서 mode, language and framework" }
+  ]
+}
