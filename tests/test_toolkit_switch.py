@@ -75,6 +75,20 @@ class SwitchTest(unittest.TestCase):
             self.assertEqual([p.name for p in (home / "skills-off").iterdir()], ["code-review"])
             self.assertEqual((home / "mode").read_text().strip(), "docs")
 
+    def test_mode_file_has_languages(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / "skills").mkdir()
+            (home / "toolkit.json").write_text(json.dumps(CONFIG))
+            switch.claude_plugin, real = (lambda a, n: None), switch.claude_plugin
+            try:
+                switch.main(["coding", "--apply", "--home", d, "--lang", "Python/FastAPI", "--lang", "Go/Gin"])
+                self.assertEqual((home / "mode").read_text(), "coding\nPython/FastAPI, Go/Gin\n")
+                switch.main(["docs", "--apply", "--home", d])
+                self.assertEqual((home / "mode").read_text(), "docs\n")
+            finally:
+                switch.claude_plugin = real
+
     def test_dry_run_moves_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

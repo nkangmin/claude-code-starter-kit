@@ -23,7 +23,7 @@ def line(data, mode=""):
 if __name__ == "__main__":
     try:
         try:
-            mode = (Path.home() / ".claude" / "mode").read_text().strip()
+            mode = " · ".join(x for x in (Path.home() / ".claude" / "mode").read_text().splitlines() if x.strip())
         except OSError:
             mode = ""
         print(line(json.loads(sys.stdin.buffer.read()), mode))

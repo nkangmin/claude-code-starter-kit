@@ -1,6 +1,6 @@
 """Switch local skills to one task kind (for example "coding" or "docs").
 
-  python3 switch.py <kind> [--apply] [--config ~/.claude/toolkit.json] [--home ~/.claude]
+  python3 switch.py <kind> [--apply] [--lang "Python/FastAPI" ...] [--config ~/.claude/toolkit.json] [--home ~/.claude]
 
 Reads `kinds` from toolkit.json: {"<kind>": {"skills": [...], "plugins": [...],
 "connectors": [...], "account_skills": [...]}}. Skills of this kind go on (moved from
@@ -10,7 +10,8 @@ Plugins go on or off the same way with `claude plugin enable|disable`. Items in 
 go off. Without --apply it only prints the plan. Prints one JSON object: skills_on,
 skills_off, missing (listed but not installed), plugins_on, plugins_off, plugin_errors,
 connectors_on, connectors_off, account_skills_on, account_skills_off. Connectors and account
-skills are switched by the caller (app tools or the user), not here.
+skills are switched by the caller (app tools or the user), not here. With --apply it also writes
+`~/.claude/mode` (line 1 the kind, line 2 the --lang values joined by ", ") for the status line.
 """
 import json
 import shutil
@@ -82,7 +83,7 @@ def apply(result, home, plugin=None):
             if err:
                 errors[name] = err
     result["plugin_errors"] = errors
-    (home / "mode").write_text(result["kind"] + "\n")
+    (home / "mode").write_text("\n".join([result["kind"]] + ([result["detail"]] if result.get("detail") else [])) + "\n")
 
 
 def main(argv):
@@ -92,6 +93,11 @@ def main(argv):
         args.remove("--apply")
     home = Path.home() / ".claude"
     config_path = None
+    langs = []
+    while "--lang" in args:
+        i = args.index("--lang")
+        langs.append(args[i + 1])
+        del args[i:i + 2]
     for flag in ("--config", "--home"):
         if flag in args:
             i = args.index(flag)
@@ -110,6 +116,7 @@ def main(argv):
     except KeyError as e:
         print(e.args[0], file=sys.stderr)
         return 2
+    result["detail"] = ", ".join(langs)
     if do_apply:
         apply(result, home)
     result["applied"] = do_apply
