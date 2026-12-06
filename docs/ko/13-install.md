@@ -52,7 +52,7 @@ python3 install.py --check
 | [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read`) | offset·limit 없이 20KB가 넘는 텍스트 파일 Read를 막고 검색 뒤 범위 읽기를 요구한다 | limit을 주면 일부러 통째로 읽을 수 있다. 이미지, PDF, 노트북은 통과. 측정은 [10](10-token-saving.md) |
 | [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | 컨텍스트가 100k 토큰을 넘으면, 그리고 50k 늘 때마다 다시, Claude가 프롬프트를 읽기 전에 한 줄을 더한다: 크기, 매 턴 다시 읽는다는 것, 다른 작업이면 `/handoff` 뒤 `/clear`, 아니면 긴 쓰기는 서브에이전트에, 명령 출력은 짧게 | 크기는 기록에서 마지막 메인 세션 응답의 사용량(입력 + 캐시 읽기 + 캐시 생성). 100k 아래에서는 조용하고 `/clear`나 압축 뒤에는 단계가 처음으로 돌아간다. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP`로 숫자를 바꾼다. 측정은 [10](10-token-saving.md) |
 | [playbook_compact.py](../../setup/hooks/playbook_compact.py) (`SessionStart`, `compact`) | 압축 뒤 프로젝트 루트의 `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` 중 처음 것을 다시 넣는다(끝 8,000자) | 규칙은 다시 넣지 않는다. `CLAUDE.md`는 압축 뒤 이미 다시 읽힌다. 파일이 없으면 조용하다 |
-| [playbook_statusline.py](../../setup/hooks/playbook_statusline.py) | 컨텍스트와 5시간 한도 사용량 표시 | 터미널 CLI. v2.1.336부터 컨텍스트 퍼센트는 자동 압축 창 기준이라 100%가 압축 시점 |
+| [playbook_statusline.py](../../setup/hooks/playbook_statusline.py) | 모델, 현재 모드(`~/.claude/mode`, `switch.py`가 기록), 컨텍스트, 5시간·주간 한도 사용량 표시 | 터미널 CLI. v2.1.336부터 컨텍스트 퍼센트는 자동 압축 창 기준이라 100%가 압축 시점 |
 | `autoCompactWindow: 200000` | 대화가 1M까지 커지는 것을 막는다 | 오래된 세부가 요약된다 |
 | `MAX_MCP_OUTPUT_TOKENS: 12000` | 큰 MCP 결과를 제한한다 | 큰 결과가 나뉘어 온다 |
 

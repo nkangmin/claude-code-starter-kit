@@ -82,6 +82,7 @@ def apply(result, home, plugin=None):
             if err:
                 errors[name] = err
     result["plugin_errors"] = errors
+    (home / "mode").write_text(result["kind"] + "\n")
 
 
 def main(argv):

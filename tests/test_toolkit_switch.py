@@ -73,6 +73,7 @@ class SwitchTest(unittest.TestCase):
                 switch.claude_plugin = real
             self.assertEqual(sorted(p.name for p in (home / "skills").iterdir()), ["shared", "tech-writing"])
             self.assertEqual([p.name for p in (home / "skills-off").iterdir()], ["code-review"])
+            self.assertEqual((home / "mode").read_text().strip(), "docs")
 
     def test_dry_run_moves_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -81,6 +82,7 @@ class SwitchTest(unittest.TestCase):
             (home / "toolkit.json").write_text(json.dumps(CONFIG))
             switch.main(["docs", "--home", d])
             self.assertTrue((home / "skills" / "code-review").is_dir())
+            self.assertFalse((home / "mode").exists())
 
 
 if __name__ == "__main__":
