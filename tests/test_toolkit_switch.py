@@ -89,6 +89,10 @@ class SwitchTest(unittest.TestCase):
             finally:
                 switch.claude_plugin = real
 
+    def test_missing_config_is_a_clear_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(switch.main(["coding", "--home", d]), 2)
+
     def test_dry_run_moves_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

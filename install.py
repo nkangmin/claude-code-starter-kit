@@ -38,6 +38,8 @@ EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("PreToolUse", "Read", "Read", HOOKS[6]),
           ("UserPromptSubmit", None, None, HOOKS[7])]
 STOP = ("Stop", None, None, HOOKS[5])
+# --agents: starter ~/.claude/toolkit.json, written only when the file is missing (never overwritten)
+TOOLKIT_SEED = SOURCE / "toolkit.default.json"
 # --mods: status-line mod (usage-line plus mode), installed through a local marketplace
 MODS_SOURCE = Path(__file__).resolve().parent / "mods"
 MOD_COMMANDS = [["plugin", "marketplace", "add", str(MODS_SOURCE)],
@@ -320,6 +322,9 @@ def main(argv=None):
             copies.append((source, target))
             changes.append("copy %s" % (name if "/" in name else "hooks/" + name))
 
+    seed = args.agents and not (root / "toolkit.json").exists()
+    if seed:
+        changes.append("create toolkit.json (starter settings; asks before every change)")
     if args.mods:
         changes.append("install mod usage-line-mode (claude plugin marketplace add mods, then install)")
 
@@ -353,6 +358,8 @@ def main(argv=None):
     write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     if new_md != md:
         write(md_path, new_md)
+    if seed:
+        write(root / "toolkit.json", TOOLKIT_SEED.read_text(encoding="utf-8"))
     if args.mods:
         for cmd in MOD_COMMANDS:
             done = subprocess.run(["claude", *cmd], capture_output=True, text=True)

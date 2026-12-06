@@ -110,7 +110,11 @@ def main(argv):
     if len(args) != 1:
         print(__doc__, file=sys.stderr)
         return 2
-    config = json.loads((config_path or home / "toolkit.json").read_text())
+    config_file = config_path or home / "toolkit.json"
+    if not config_file.exists():
+        print("%s is missing; run /toolkit first (or install.py --agents)." % config_file, file=sys.stderr)
+        return 2
+    config = json.loads(config_file.read_text())
     try:
         result = plan(config, args[0], listdir(home / "skills"), listdir(home / "skills-off"))
     except KeyError as e:
