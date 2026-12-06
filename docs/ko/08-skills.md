@@ -24,7 +24,7 @@ argument-hint: "[round]"
 ## Absolute rules
 - Never overturn a VETO or skip the check.
 ```
-일반 프로젝트용 `/team`(작업 크기 판단과 에이전트 구성 제안)과 `/handoff`(인계 노트), `/kit-init`(확인한 명령으로 짧은 프로젝트 CLAUDE.md), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기 코드), `/toolkit`(작업별 도구 켜고 끄기)은 [templates/basic](../../templates/basic)에 있다.
+일반 프로젝트용 `/team`(작업 크기 판단과 에이전트 구성 제안)과 `/handoff`(인계 노트), `/kit-init`(확인한 명령으로 짧은 프로젝트 CLAUDE.md), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기 코드), 그리고 `/document`, `/code` 명령은 [templates/basic](../../templates/basic)에 있다.
 
 **스킬 찾기** [vercel-labs/skills](https://github.com/vercel-labs/skills)(GitHub 별 약 42k)는 `find-skills` 스킬과 `skills` CLI(레지스트리 skills.sh)를 준다. Node.js 22.20+가 필요하다.
 - `npx skills find <query>`로 찾고, `npx skills add <owner/repo> -s <skill> -g -a claude-code`로 `~/.claude/skills/`에 전역 설치하고, `npx skills update`, `npx skills remove`로 갱신과 삭제를 한다.
@@ -39,13 +39,13 @@ argument-hint: "[round]"
 - `/handoff`: 인계 노트 쓰기(이 키트).
 - `/kit-init`: 확인한 명령으로 짧은 프로젝트 CLAUDE.md(이 키트).
 - `/hf-models`: Hugging Face 모델 찾기, 비교(최대 5개: 파라미터, 라이선스, gated, 다운로드 수, 갱신일), 불러오기 코드. Hugging Face 커넥터가 있으면 쓰고 없으면 공개 API를 쓴다. HF_TOKEN을 대화에서 묻지 않는다. 가중치를 받기 전에 다운로드 크기를 밝히고 OK를 기다린다(이 키트).
-- `/toolkit`: 작업에 필요한 스킬, 플러그인, 커넥터를 켜고 나머지는 끈다(이 키트).
+- `/document`와 `/code`: 커넥터, 플러그인, 스킬을 읽고 무엇을 켜고 끌지 창에 보여 준다(커넥터는 승인을 받아 바꾼다)(이 키트).
 - plugin-dev(Anthropic): 플러그인, 에이전트, 스킬 검증.
 - code-review, Claude Security(Anthropic): 리뷰와 보안.
 - commit-commands(Anthropic): 커밋과 PR 명령.
 
 Anthropic 플러그인은 앱의 플러그인 디렉터리나 `/plugin`에서 설치한다. 커넥터는 [07](07-mcp.md)에 있다.
 
-**작업별 도구** `/toolkit`은 작업을 시작할 때 돌린다: 작업에 필요한 것을 켜고 나머지는 끈다. 권한은 한 번 묻고 `~/.claude/toolkit.json`에 저장한다(켜고 끄기 `auto` 또는 `ask`, 커넥터 `auto` 또는 `ask`, 절대 끄지 않을 keep 목록, 작업 종류별로 저장한 프로필). 규칙 한 줄이 새 종류의 작업이 시작될 때마다 돌린다. 언제나 `npx skills find`로 찾고, `install: trusted`이면 `pick.py`가 소유자가 `trusted_owners`에 있거나 설치 수가 `min_installs`(기본 10000) 이상인 것은 묻지 않고 설치하게 하고 나머지는 묻는다(`-y`, `--bypass-audit`은 쓰지 않는다). ML 작업이면 허깅페이스 모델·데이터셋·Space도 고른다. 계정(claude.ai) 스킬은 별도 목록이라, 없는 것은 추가 카드를 띄우고 안 쓰는 것은 앱 설정에서 끌 이름을 알려 준다. CLI로 설치한 플러그인은 `claude plugin enable|disable`로(다음 세션부터), 단독 스킬은 `~/.claude/skills/`와 `~/.claude/skills-off/` 사이로 폴더를 옮겨서, 커넥터는 데스크톱 앱의 커넥터 스위치나 `/mcp`로 바꾼다. claude.ai에서 동기화된 플러그인은 사용자만 claude.ai 설정에서 바꿀 수 있다. `claude plugin details <name>`은 플러그인이 늘 차지하는 토큰 비용을 보여 준다. `toolkit.json`에 `kinds`(예: `coding`, `docs`)를 두면 `switch.py <kind> --apply`가 그 종류의 스킬은 켜고 다른 종류의 스킬은 끄며, 바꿀 커넥터와 계정 스킬을 알려 준다. 그래서 문서 작업에는 코딩 스킬 없이, 코딩 작업에는 문서 스킬 없이 돈다. 한 컴퓨터에서 시험했다: 저장소 관리 작업에 python-testing-patterns, git-workflow-and-versioning, doc-coauthoring을 설치했다.
+**작업별 도구** `/document`와 `/code`는 커넥터, 플러그인, 스킬을 읽고 그 종류의 작업에 무엇을 켜고 끌지 창에 보여 준다. 커넥터는 승인을 받아 바꾼다. 아무것도 설치하지 않는다. claude.ai에서 동기화된 플러그인은 앱 창이나 claude.ai 설정에서만 바꿀 수 있다. `claude plugin details <name>`은 플러그인이 늘 차지하는 토큰 비용을 보여 준다.
 
 **한계** 한쪽만 고치면 사본끼리 어긋난다. 스킬은 지시일 뿐 아무것도 강제하지 않는다.

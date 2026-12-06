@@ -1,5 +1,5 @@
 // usage-line (daboy-dev/claude-code-usage-line, MIT) with one addition:
-// "Mode <kind>" in front, read from ~/.claude/mode (written by toolkit switch.py).
+// "Mode <kind>" in front, read from ~/.claude/mode.
 
 import type { EngineInterface, On, PluginOptions } from 'claude-code'
 

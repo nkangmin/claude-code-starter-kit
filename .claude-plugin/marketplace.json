@@ -8,7 +8,7 @@
     {
       "name": "starter-kit",
       "source": "./setup",
-      "description": "Bash guard, large-read guard, test trimming, failure nudge, context note and compact hooks; searcher/implementer/reviewer/web-reader agents; /team, /handoff and /kit-init /hf-models and /toolkit."
+      "description": "Bash guard, large-read guard, test trimming, failure nudge, context note and compact hooks; searcher/implementer/reviewer/web-reader agents; /team, /handoff and /kit-init /hf-models, /document and /code."
     }
   ]
 }

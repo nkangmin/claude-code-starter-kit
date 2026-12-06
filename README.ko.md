@@ -76,7 +76,7 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | 폴더 | 내용 |
 |---|---|
 | [setup/](setup) | `install.py`가 `~/.claude`에 넣는 것: 규칙(`CLAUDE.en.md`, `CLAUDE.ko.md`)과 [훅](setup/hooks). 플러그인 루트이기도 하다(에이전트·스킬은 templates/basic의 복사본, 테스트가 같은지 확인) |
-| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 검색자·구현자·리뷰어·웹 읽기 에이전트(haiku/sonnet, 위험한 리뷰엔 opus), `/team`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기), `/toolkit`(작업에 필요한 도구만 켬) 스킬 |
+| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 검색자·구현자·리뷰어·웹 읽기 에이전트(haiku/sonnet, 위험한 리뷰엔 opus), `/team`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기) 스킬 |
 | [templates/agent-pipeline](templates/agent-pipeline) | 멀티에이전트 파이프라인: 역할 에이전트, 코드 거부권, JSON 인계, 무인 실행 |
 | [tools/](tools) | 측정과 확인: 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 문서 검사 |
 | [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개) |

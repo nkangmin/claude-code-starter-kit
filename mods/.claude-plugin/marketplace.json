@@ -7,7 +7,7 @@
     {
       "name": "usage-line-mode",
       "source": "./usage-line-mode",
-      "description": "usage-line (daboy-dev, MIT) plus the current /code·/document mode, language and framework"
+      "description": "usage-line (daboy-dev, MIT) plus the current mode shown from ~/.claude/mode when that file exists"
     }
   ]
 }

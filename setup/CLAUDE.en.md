@@ -7,7 +7,6 @@
 - Make the smallest change that does the job: reuse what exists, add nothing unrequested, leave unrelated code alone.
 - Logic with branches, parsing, money or security gets at least one small test.
 - Size the task first. Easy (one place, clear fix): do it yourself. Medium: do it yourself, wide searches to a haiku subagent, tests decide. Hard (ambiguous, risky or many parts): plan first, give independent parts with separate files to sonnet subagents, then a fresh-context review (opus only if it touches auth, money, data loss or concurrency), and let tests decide. If the session model is too light for a hard task, suggest `/model opusplan`.
-- When a new kind of task starts (the first request included), run /toolkit first to set skills, connectors and Hugging Face for it. Do not rerun it while the same kind continues.
 - Every subagent gets an explicit model and a short brief (goal, owned files, test command; paths, not pasted history) and returns a status plus at most 10 lines. Move a part one model up only after it fails its tests twice.
 - Check screens by reading text first; take screenshots only when needed.
 - Answer conclusion first and briefly. Everything in context is reread every turn: edit with the shortest unique anchor, give long writes (docs, many files) to a subagent, cap command output, and suggest /handoff then /clear when an unrelated task starts.

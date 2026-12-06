@@ -2,6 +2,9 @@
 
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
+## Unreleased
+- **Removed:** the `/toolkit` skill (`pick.py`, `switch.py`, `lang.py`, `find.py`), `toolkit.json` and its seed, and the `/기본` command. Account plugins can only be switched in the app window, so `/document` and `/code` now only read your connectors, plugins and skills and list what to turn on and off (connectors are switched with approval). The usage-line-mode mod and `--mods` stay.
+
 ## 1.7.0 (2026-12-05)
 - **`/toolkit` switches by task kind:** `kinds` in `toolkit.json` groups skills, connectors and account skills by kind of work (for example `coding` and `docs`). `switch.py <kind> [--apply]` turns that kind's skills on and moves skills listed only under other kinds to `skills-off` (never `keep`), and prints the connectors and account skills to switch. A kind's first use runs find-skills searches for it first.
 - Tested: `tests/test_toolkit_switch.py` (docs and coding plans, keep, unknown kind, apply and dry run). On one machine: coding kind adds code-review and systematic-debugging, docs kind adds technical-writing.

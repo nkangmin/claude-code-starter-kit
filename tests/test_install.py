@@ -53,14 +53,6 @@ class Installer(unittest.TestCase):
         self.assertEqual([c[:3] for c in calls], [["claude", "plugin", "marketplace"], ["claude", "plugin", "install"]])
         self.assertEqual(calls[1][3], "usage-line-mode@playbook-mods")
 
-    def test_agents_seeds_toolkit_json_once_and_keeps_existing(self):
-        run(self.dir, "--apply", "--agents")
-        seed = read(self.dir / "toolkit.json")
-        self.assertEqual(sorted(seed["kinds"]), ["coding", "docs"])
-        (self.dir / "toolkit.json").write_text('{"mine": 1}')
-        run(self.dir, "--apply", "--agents")
-        self.assertEqual(read(self.dir / "toolkit.json"), {"mine": 1})
-
     def test_dry_run_writes_nothing(self):
         before = sorted(self.dir.iterdir())
         run(self.dir, "--lean")
