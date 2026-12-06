@@ -12,7 +12,8 @@ go off. Without --apply it only prints the plan. Prints one JSON object: skills_
 skills_off, missing (listed but not installed), plugins_on, plugins_off, plugin_errors,
 connectors_on, connectors_off, account_skills_on, account_skills_off. Connectors and account
 skills are switched by the caller (app tools or the user), not here. With --apply it also writes
-`~/.claude/mode` (line 1 the kind, line 2 the --lang values joined by ", ") for the status line.
+`~/.claude/plugins-off.json` (the app plugins to keep off from the next session, read by the
+plugin-gate mod) and `~/.claude/mode` (line 1 the kind, line 2 the --lang values joined by ", ") for the status line.
 """
 import json
 import shutil
@@ -88,6 +89,8 @@ def apply(result, home, plugin=None):
             if err:
                 errors[name] = err
     result["plugin_errors"] = errors
+    # The plugin-gate mod reads this in the next session and does not load these (claude.ai) plugins.
+    (home / "plugins-off.json").write_text(json.dumps(result["app_plugins_off"], ensure_ascii=False) + "\n")
     (home / "mode").write_text("\n".join([result["kind"]] + ([result["detail"]] if result.get("detail") else [])) + "\n")
 
 

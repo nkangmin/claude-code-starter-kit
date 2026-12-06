@@ -58,6 +58,14 @@ class SwitchTest(unittest.TestCase):
         r = switch.plan(CONFIG, "coding", [], [])
         self.assertEqual((r["plugins_on"], r["plugins_off"]), (["github@x"], []))
 
+    def test_apply_writes_plugins_off_for_gate(self):
+        config = {"kinds": {"docs": {"app_plugins": {"off": ["superpowers", "data"]}}, "coding": {}}}
+        for kind, want in (("docs", ["data", "superpowers"]), ("coding", [])):
+            r = switch.plan(config, kind, [], [])
+            with tempfile.TemporaryDirectory() as d:
+                switch.apply(r, Path(d), plugin=lambda a, n: None)
+                self.assertEqual(json.loads((Path(d) / "plugins-off.json").read_text()), want)
+
     def test_stale_installed_pick_goes_off(self):
         config = dict(CONFIG, installed=["old-pick", "code-review", "find-skills"])
         r = switch.plan(config, "coding", ["old-pick", "code-review", "find-skills"], [])

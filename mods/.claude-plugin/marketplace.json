@@ -1,7 +1,18 @@
 {
   "name": "playbook-mods",
-  "owner": { "name": "nkangmin" },
+  "owner": {
+    "name": "nkangmin"
+  },
   "plugins": [
-    { "name": "usage-line-mode", "source": "./usage-line-mode", "description": "usage-line (daboy-dev, MIT) plus the current /code·/document mode, language and framework" }
+    {
+      "name": "usage-line-mode",
+      "source": "./usage-line-mode",
+      "description": "usage-line (daboy-dev, MIT) plus the current /code·/document mode, language and framework"
+    },
+    {
+      "name": "plugin-gate",
+      "source": "./plugin-gate",
+      "description": "Refuses to load the plugins listed in ~/.claude/plugins-off.json (takes effect in a new session)"
+    }
   ]
 }

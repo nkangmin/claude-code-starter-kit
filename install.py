@@ -43,7 +43,8 @@ TOOLKIT_SEED = SOURCE / "toolkit.default.json"
 # --mods: status-line mod (usage-line plus mode), installed through a local marketplace
 MODS_SOURCE = Path(__file__).resolve().parent / "mods"
 MOD_COMMANDS = [["plugin", "marketplace", "add", str(MODS_SOURCE)],
-                ["plugin", "install", "usage-line-mode@playbook-mods"]]
+                ["plugin", "install", "usage-line-mode@playbook-mods"],
+                ["plugin", "install", "plugin-gate@playbook-mods"]]
 # --agents: task-sized team and skills, copied from templates/basic/.claude (paths relative to ~/.claude)
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
 TEAM = ["agents/searcher.md", "agents/implementer.md", "agents/reviewer.md", "agents/web-reader.md",

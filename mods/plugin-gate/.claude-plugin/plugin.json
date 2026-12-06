@@ -1,0 +1,1 @@
+{ "name": "plugin-gate", "version": "0.1.0", "description": "Keeps the plugins named in ~/.claude/plugins-off.json from loading in the next session (for /code and /document)" }
