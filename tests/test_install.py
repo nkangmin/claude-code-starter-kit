@@ -50,7 +50,7 @@ class Installer(unittest.TestCase):
         with mock.patch.object(install.subprocess, "run", side_effect=lambda cmd, **k: calls.append(cmd) or fake):
             run(self.dir, "--apply", "--mods")
             run(self.dir / "other", "--apply")
-        self.assertEqual([c[:3] for c in calls], [["claude", "plugin", "marketplace"], ["claude", "plugin", "install"], ["claude", "plugin", "install"]])
+        self.assertEqual([c[:3] for c in calls], [["claude", "plugin", "marketplace"], ["claude", "plugin", "install"]])
         self.assertEqual(calls[1][3], "usage-line-mode@playbook-mods")
 
     def test_agents_seeds_toolkit_json_once_and_keeps_existing(self):

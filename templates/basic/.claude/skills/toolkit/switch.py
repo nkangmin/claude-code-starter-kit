@@ -12,8 +12,8 @@ go off. Without --apply it only prints the plan. Prints one JSON object: skills_
 skills_off, missing (listed but not installed), plugins_on, plugins_off, plugin_errors,
 connectors_on, connectors_off, account_skills_on, account_skills_off. Connectors and account
 skills are switched by the caller (app tools or the user), not here. With --apply it also writes
-`~/.claude/plugins-off.json` (the app plugins to keep off from the next session, read by the
-plugin-gate mod) and `~/.claude/mode` (line 1 the kind, line 2 the --lang values joined by ", ") for the status line.
+`enabledPlugins["<name>@synced"]` in settings.json (app_plugins off=false, on=true; claude.ai plugins
+load or not from the next session) and `~/.claude/mode` (line 1 the kind, line 2 the --lang values joined by ", ") for the status line.
 """
 import json
 import shutil
@@ -72,6 +72,21 @@ def claude_plugin(action, name):
     return None if r.returncode == 0 or "already" in out.lower() else out
 
 
+def set_synced(path, on, off):
+    """Write `<name>@synced` true/false into enabledPlugins; claude.ai plugins load or not from the next session."""
+    try:
+        settings = json.loads(path.read_text())
+    except (OSError, ValueError):
+        settings = {}
+    enabled = settings.setdefault("enabledPlugins", {})
+    for names, value in ((off, False), (on, True)):
+        for name in names:
+            enabled[f"{name}@synced"] = value
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(path)
+
+
 def apply(result, home, plugin=None):
     plugin = plugin or claude_plugin
     on, off = home / "skills", home / "skills-off"
@@ -89,8 +104,7 @@ def apply(result, home, plugin=None):
             if err:
                 errors[name] = err
     result["plugin_errors"] = errors
-    # The plugin-gate mod reads this in the next session and does not load these (claude.ai) plugins.
-    (home / "plugins-off.json").write_text(json.dumps(result["app_plugins_off"], ensure_ascii=False) + "\n")
+    set_synced(home / "settings.json", result["app_plugins_on"], result["app_plugins_off"])
     (home / "mode").write_text("\n".join([result["kind"]] + ([result["detail"]] if result.get("detail") else [])) + "\n")
 
 
