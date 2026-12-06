@@ -10,6 +10,7 @@
   python3 install.py --uninstall     remove what this installer added
   python3 install.py --check         report where the installed copy differs from this repo
   python3 install.py --apply --agents  also add the task-sized team (agents) and /team, /handoff skills
+  python3 install.py --apply --mods  also install the usage-line-mode status-line mod (needs the claude CLI)
   --lang ko   Korean CLAUDE.md rules      --claude-dir DIR   default ~/.claude
 
 Existing values are never overwritten: only missing keys and list items are added.
@@ -20,6 +21,7 @@ import json
 import os
 import shutil
 import sys
+import subprocess
 import time
 from pathlib import Path
 
@@ -36,10 +38,14 @@ EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("PreToolUse", "Read", "Read", HOOKS[6]),
           ("UserPromptSubmit", None, None, HOOKS[7])]
 STOP = ("Stop", None, None, HOOKS[5])
+# --mods: status-line mod (usage-line plus mode), installed through a local marketplace
+MODS_SOURCE = Path(__file__).resolve().parent / "mods"
+MOD_COMMANDS = [["plugin", "marketplace", "add", str(MODS_SOURCE)],
+                ["plugin", "install", "usage-line-mode@playbook-mods"]]
 # --agents: task-sized team and skills, copied from templates/basic/.claude (paths relative to ~/.claude)
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
 TEAM = ["agents/searcher.md", "agents/implementer.md", "agents/reviewer.md", "agents/web-reader.md",
-        "skills/team/SKILL.md", "skills/handoff/SKILL.md", "skills/kit-init/SKILL.md", "skills/hf-models/SKILL.md", "skills/toolkit/SKILL.md", "skills/toolkit/pick.py", "skills/toolkit/switch.py",
+        "skills/team/SKILL.md", "skills/handoff/SKILL.md", "skills/kit-init/SKILL.md", "skills/hf-models/SKILL.md", "skills/toolkit/SKILL.md", "skills/toolkit/pick.py", "skills/toolkit/switch.py", "skills/toolkit/lang.py",
         "commands/문서.md", "commands/코딩.md",
         "commands/document.md", "commands/code.md"]
 
@@ -259,6 +265,8 @@ def main(argv=None):
     ap.add_argument("--stop-gate", action="store_true")
     ap.add_argument("--agents", action="store_true",
                     help="also install the searcher/implementer/reviewer agents and /team, /handoff skills")
+    ap.add_argument("--mods", action="store_true",
+                    help="also install the usage-line-mode status-line mod with the claude CLI")
     ap.add_argument("--lang", choices=["en", "ko"], default="en")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
@@ -312,6 +320,9 @@ def main(argv=None):
             copies.append((source, target))
             changes.append("copy %s" % (name if "/" in name else "hooks/" + name))
 
+    if args.mods:
+        changes.append("install mod usage-line-mode (claude plugin marketplace add mods, then install)")
+
     block = "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % args.lang)).read_text(encoding="utf-8"), END)
     new_md = md
     if BEGIN not in md:
@@ -342,6 +353,10 @@ def main(argv=None):
     write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     if new_md != md:
         write(md_path, new_md)
+    if args.mods:
+        for cmd in MOD_COMMANDS:
+            done = subprocess.run(["claude", *cmd], capture_output=True, text=True)
+            print("  claude %s: %s" % (" ".join(cmd[:2]), "ok" if done.returncode == 0 else "failed: " + done.stderr.strip()))
     print("Installed. Start a new session to use it.")
     return 0
 

@@ -106,3 +106,5 @@ Set `PLAYBOOK_DISABLED_HOOKS` to a list of `guard`, `read`, `context`, `trim`, `
 - Checked: unit tests (`python3 -m unittest discover -s tests`) on Python 3.9 and 3.13, macOS. In a live CLI session the `.env` read was denied and `git reset --hard` was stopped by the guard.
 - Windows, macOS and Linux: the unit tests, the docs check and a `--lean` install and uninstall pass in [GitHub Actions](../../.github/workflows/test.yml). Claude Code itself was not run on Windows or Linux.
 - Not checked: the desktop app, and whether the rules improve answer quality.
+
+`python3 install.py --apply --mods` also installs the [usage-line-mode](../../mods/usage-line-mode) mod through the local marketplace `playbook-mods` (runs `claude plugin marketplace add` and `claude plugin install`; Claude Code v2.1.287 or later). It draws one line above the prompt: mode, language and framework, then the 5-hour and weekly usage with time to reset. Based on usage-line by daboy-dev (MIT). Remove it with `claude plugin uninstall usage-line-mode@playbook-mods`.

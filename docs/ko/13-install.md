@@ -106,3 +106,5 @@ python3 install.py --check
 - 확인함: 단위 테스트(`python3 -m unittest discover -s tests`)를 macOS의 Python 3.9와 3.13에서. 실제 CLI 세션에서 `.env` 읽기는 거부되었고 `git reset --hard`는 가드가 멈췄다.
 - Windows, macOS, Linux: 단위 테스트, 문서 검사, `--lean` 설치와 제거가 [GitHub Actions](../../.github/workflows/test.yml)에서 통과한다. Claude Code 자체는 Windows와 Linux에서 돌려 보지 않았다.
 - 확인 안 함: 데스크톱 앱, 규칙이 답의 품질을 높이는지.
+
+`python3 install.py --apply --mods`는 [usage-line-mode](../../mods/usage-line-mode) mod도 로컬 마켓플레이스 `playbook-mods`로 설치합니다(`claude plugin marketplace add`와 `claude plugin install` 실행, Claude Code v2.1.287 이상). 프롬프트 위 한 줄에 모드·언어·프레임워크와 5시간·주간 사용량, 리셋까지 남은 시간을 보여 줍니다. daboy-dev의 usage-line(MIT) 기반입니다. 제거는 `claude plugin uninstall usage-line-mode@playbook-mods`.

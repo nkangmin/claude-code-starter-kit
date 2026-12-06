@@ -44,6 +44,15 @@ class Installer(unittest.TestCase):
         (self.dir / "settings.json").write_text(json.dumps(self.original))
         (self.dir / "CLAUDE.md").write_text("my rules\n")
 
+    def test_mods_flag_runs_claude_plugin_commands(self):
+        calls = []
+        fake = mock.Mock(returncode=0, stderr="")
+        with mock.patch.object(install.subprocess, "run", side_effect=lambda cmd, **k: calls.append(cmd) or fake):
+            run(self.dir, "--apply", "--mods")
+            run(self.dir / "other", "--apply")
+        self.assertEqual([c[:3] for c in calls], [["claude", "plugin", "marketplace"], ["claude", "plugin", "install"]])
+        self.assertEqual(calls[1][3], "usage-line-mode@playbook-mods")
+
     def test_dry_run_writes_nothing(self):
         before = sorted(self.dir.iterdir())
         run(self.dir, "--lean")
