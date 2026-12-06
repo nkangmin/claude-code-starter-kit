@@ -49,6 +49,9 @@ def plan(config, kind, installed_on, installed_off):
         "connectors_off": sorted(other("connectors")),
         "account_skills_on": sorted(mine.get("account_skills", [])),
         "account_skills_off": sorted(other("account_skills")),
+        # App (claude.ai) plugins cannot be switched from here; the caller shows them as a checklist.
+        "app_plugins_on": sorted(mine.get("app_plugins", {}).get("on", [])),
+        "app_plugins_off": sorted(mine.get("app_plugins", {}).get("off", [])),
     }
 
 
