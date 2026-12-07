@@ -1,6 +1,9 @@
 # 13. 명령 하나로 사용자 전체 설정
 
 `python3 install.py --apply --mods`는 [usage-line-mode](../../mods/usage-line-mode) mod도 로컬 마켓플레이스 `playbook-mods`로 설치합니다(`claude plugin marketplace add`와 `claude plugin install` 실행, Claude Code v2.1.287 이상). 프롬프트 위 한 줄에 모드·언어·프레임워크와 5시간·주간 사용량, 리셋까지 남은 시간을 보여 줍니다. daboy-dev의 usage-line(MIT) 기반입니다. 제거는 `claude plugin uninstall usage-line-mode@playbook-mods`.
+
+`install.py` 없이는 `/plugin install usage-line-mode --marketplace nkangmin/claude-code-starter-kit`(셸에서는 `claude plugin marketplace add nkangmin/claude-code-starter-kit` 다음 `claude plugin install usage-line-mode@claude-code-starter-kit`)로 설치합니다. `claude plugin list`로 확인합니다. 공개 전에 GitHub에서 설치해 보지는 않았습니다.
+
 [install.py](../../install.py)는 `~/.claude/`에 설정을 더한다. Python 3 표준 라이브러리만 쓴다.
 
 ```bash

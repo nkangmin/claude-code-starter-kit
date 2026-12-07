@@ -1,6 +1,9 @@
 # 13. One-command user-wide setup
 
 `python3 install.py --apply --mods` also installs the [usage-line-mode](../../mods/usage-line-mode) mod through the local marketplace `playbook-mods` (runs `claude plugin marketplace add` and `claude plugin install`; Claude Code v2.1.287 or later). It draws one line above the prompt: mode, language and framework, then the 5-hour and weekly usage with time to reset. Based on usage-line by daboy-dev (MIT). Remove it with `claude plugin uninstall usage-line-mode@playbook-mods`.
+
+Without `install.py`: `/plugin install usage-line-mode --marketplace nkangmin/claude-code-starter-kit` (in a shell: `claude plugin marketplace add nkangmin/claude-code-starter-kit`, then `claude plugin install usage-line-mode@claude-code-starter-kit`). Check with `claude plugin list`. Not tested from GitHub before publishing.
+
 [install.py](../../install.py) adds a setup to `~/.claude/`. Python 3 standard library only.
 
 ```bash
