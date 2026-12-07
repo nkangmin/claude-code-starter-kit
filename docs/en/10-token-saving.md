@@ -78,6 +78,11 @@ Prompt suggestions can also be turned off in the desktop app settings.
 - `/usage` shows cache misses and the behaviours behind 10% or more of recent usage.
 - When the same command keeps failing, stop and change approach rather than retrying; [token-optimizer](https://github.com/alexgreensh/token-optimizer) does this with a hook that nudges after repeated failures; the installer adds a similar one ([13](13-install.md)).
 
+**Outside measurements** (checked 2026-12-07 through search or page summaries, not reproduced here)
+- A [study of context files](https://arxiv.org/abs/2602.11988) reports over 20% more cost, mostly without better success: keep `CLAUDE.md` short.
+- JetBrains measured [rtk](https://blog.jetbrains.com/ai/2026/07/rtk-claude-code-token-savings/) at +7.6% cost on low effort and no change on high.
+- [Observation masking](https://arxiv.org/pdf/2508.21433) cut cost 52.7%, but a [later paper](https://arxiv.org/html/2611.22238) found it costs more when cached input is cheap. Not applied.
+
 **Undo**
 1. Before merging, copy `~/.claude/settings.json`, `CLAUDE.md`, `skills/synced` and `plugins/synced` to a backup folder.
 2. Restore `settings.json` and `CLAUDE.md` from the copies. This also reverts any later changes to them.

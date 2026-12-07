@@ -78,6 +78,11 @@ python3 tools/token_report.py
 - `/usage`는 캐시 미스와, 최근 사용량의 10% 이상을 차지한 행동을 보여준다.
 - 같은 명령이 계속 실패하면 재시도 말고 접근을 바꾼다. [token-optimizer](https://github.com/alexgreensh/token-optimizer)는 반복 실패 뒤 알려주는 훅으로 이를 하고, 설치기도 비슷한 것을 넣는다([13](13-install.md)).
 
+**외부 측정** (2026-12-07에 검색·페이지 요약으로 확인, 여기서 재현하지 않음)
+- [컨텍스트 파일 연구](https://arxiv.org/abs/2602.11988)는 비용이 20% 넘게 늘고 성공률은 대체로 그대로라고 보고한다. `CLAUDE.md`는 짧게.
+- JetBrains가 잰 [rtk](https://blog.jetbrains.com/ai/2026/07/rtk-claude-code-token-savings/)는 낮은 effort에서 비용 +7.6%, 높은 effort에서 변화 없음.
+- [관찰 마스킹](https://arxiv.org/pdf/2508.21433)은 비용을 52.7% 줄였지만, [후속 논문](https://arxiv.org/html/2611.22238)은 캐시 입력이 쌀 때 오히려 비싸진다고 한다. 적용하지 않음.
+
 **되돌리기**
 1. 합치기 전에 `~/.claude/settings.json`, `CLAUDE.md`, `skills/synced`, `plugins/synced`를 백업 폴더에 복사한다.
 2. 복사본에서 `settings.json`과 `CLAUDE.md`를 되돌린다. 그 뒤의 변경도 함께 되돌아간다.
