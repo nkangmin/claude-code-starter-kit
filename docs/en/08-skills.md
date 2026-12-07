@@ -45,6 +45,6 @@ For any project, `/team` (size the task and propose agents) `/handoff` (handoff 
 
 Install the Anthropic plugins from the app's plugin directory or `/plugin`. Connectors are in [07](07-mcp.md).
 
-**Per-task tools** The `/document` and `/coding` commands moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `work-mode-switch`, installed with `claude plugin install work-mode-switch@claude-code-usage-line-mode`). Plugins synced from claude.ai can only be switched in the app window or claude.ai settings. `claude plugin details <name>` shows a plugin's always-on token cost.
+**Per-task tools** The `/document` and `/coding` commands moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `usage-line-mode`, installed with `claude plugin install usage-line-mode@claude-code-usage-line-mode`). Plugins synced from claude.ai can only be switched in the app window or claude.ai settings. `claude plugin details <name>` shows a plugin's always-on token cost.
 
 **Limits** Copies drift apart when only one side is edited. Skills are instructions and enforce nothing.

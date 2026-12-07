@@ -45,6 +45,6 @@ argument-hint: "[round]"
 
 Anthropic 플러그인은 앱의 플러그인 디렉터리나 `/plugin`에서 설치한다. 커넥터는 [07](07-mcp.md)에 있다.
 
-**작업별 도구** `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `work-mode-switch`, `claude plugin install work-mode-switch@claude-code-usage-line-mode`로 설치). claude.ai에서 동기화된 플러그인은 앱 창이나 claude.ai 설정에서만 바꿀 수 있다. `claude plugin details <name>`은 플러그인이 늘 차지하는 토큰 비용을 보여 준다.
+**작업별 도구** `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `usage-line-mode`, `claude plugin install usage-line-mode@claude-code-usage-line-mode`로 설치). claude.ai에서 동기화된 플러그인은 앱 창이나 claude.ai 설정에서만 바꿀 수 있다. `claude plugin details <name>`은 플러그인이 늘 차지하는 토큰 비용을 보여 준다.
 
 **한계** 한쪽만 고치면 사본끼리 어긋난다. 스킬은 지시일 뿐 아무것도 강제하지 않는다.
