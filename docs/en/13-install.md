@@ -1,8 +1,6 @@
 # 13. One-command user-wide setup
 
-`python3 install.py --apply --mods` also installs the [usage-line-mode](../../mods/usage-line-mode) mod through the local marketplace `playbook-mods` (runs `claude plugin marketplace add` and `claude plugin install`; Claude Code v2.1.287 or later). It draws one line above the prompt: mode, language and framework, then the 5-hour and weekly usage with time to reset. Based on usage-line by daboy-dev (MIT). Remove it with `claude plugin uninstall usage-line-mode@playbook-mods`.
-
-Without `install.py`: `/plugin install usage-line-mode --marketplace nkangmin/claude-code-starter-kit` (in a shell: `claude plugin marketplace add nkangmin/claude-code-starter-kit`, then `claude plugin install usage-line-mode@claude-code-starter-kit`). Check with `claude plugin list`. Not tested from GitHub before publishing.
+The status line moved to https://github.com/nkangmin/claude-code-usage-line-mode
 
 [install.py](../../install.py) adds a setup to `~/.claude/`. Python 3 standard library only.
 
@@ -36,7 +34,7 @@ Or in a shell: `claude plugin marketplace add nkangmin/claude-code-starter-kit`,
 - Run the same commands with `py` instead of `python3`.
 - Hooks are started directly with the Python that ran the installer. Reinstall if you move or upgrade Python.
 - The guard also watches the PowerShell tool (`Remove-Item -Recurse`, `rd /s`, `irm ... | iex`). Test output trimming applies to Git Bash only.
-- Git for Windows is recommended. If you add or remove it later, uninstall and install again so the status line matches the shell.
+- Git for Windows is recommended. If you add or remove it later, uninstall and install again.
 
 ## How it treats your files
 - Only missing keys and list items are added. Your existing values are kept and reported.
@@ -56,7 +54,6 @@ Or in a shell: `claude plugin marketplace add nkangmin/claude-code-starter-kit`,
 | [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read`) | Stops a Read of a text file over 20 KB without offset or limit and asks for a search and a range | Passing limit reads it whole on purpose. Images, PDFs and notebooks pass. Measured in [10](10-token-saving.md) |
 | [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | Above 100k context tokens, and again at every 50k more, adds one line before Claude reads the prompt: the size, that every turn rereads it, and `/handoff` then `/clear` for a different task, otherwise bulky writes to a subagent and short command output | Size is the last main-session reply's usage (input + cache read + cache creation) from the transcript. Silent below 100k; levels reset after `/clear` or compaction. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP` change the numbers. Measured in [10](10-token-saving.md) |
 | [playbook_compact.py](../../setup/hooks/playbook_compact.py) (`SessionStart`, `compact`) | After compaction, puts the first of `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` in the project root back in context (last 8,000 characters) | Rules are not re-injected: `CLAUDE.md` is already re-read after compaction. Silent when there is no such file |
-| [playbook_statusline.py](../../setup/hooks/playbook_statusline.py) | Shows model, the mode only if `~/.claude/mode` exists, context, 5-hour and weekly limit use | Terminal CLI. Since v2.1.336 the context percent is of the auto-compact window, so 100% is where compaction runs |
 | `autoCompactWindow: 200000` | Stops conversations growing toward 1M | Older details are summarized |
 | `MAX_MCP_OUTPUT_TOKENS: 12000` | Caps large MCP results | Large results arrive in parts |
 
@@ -67,13 +64,13 @@ Everything in the table of [10](10-token-saving.md). It removes features (bundle
 Adds [playbook_stop.py](../../setup/hooks/playbook_stop.py): when a turn edited code files (not `.md`, `.json` and other notes) and ran no command after the last edit, Claude is asked once to run a check or say what was not verified. It never blocks twice in a row (`stop_hook_active`). Not in the default because it rarely fires (see below) and judges from the log, which can lag.
 
 ## `--agents` (opt-in)
-Copies the task-sized team from [templates/basic](../../templates/basic) into `~/.claude` so it works in every project: `agents/searcher.md` (haiku), `agents/implementer.md` (sonnet), `agents/reviewer.md` (sonnet, opus for risky diffs), `agents/web-reader.md` (sonnet, returns only the answer from web pages), and the `/team`, `/handoff`, `/kit-init`, `/hf-models` skills, and the `/document` and `/coding` commands (they read your connectors, plugins and skills and show what to turn on and off in a window; connectors are switched with approval). Tracked in the manifest like the hooks; `--check` reports edits and `--uninstall` removes them. A project's own agent of the same name wins over these. See [12](12-model-selection.md).
+Copies the task-sized team from [templates/basic](../../templates/basic) into `~/.claude` so it works in every project: `agents/searcher.md` (haiku), `agents/implementer.md` (sonnet), `agents/reviewer.md` (sonnet, opus for risky diffs), `agents/web-reader.md` (sonnet, returns only the answer from web pages), and the `/team`, `/handoff`, `/kit-init`, `/hf-models` skills. The `/document` and `/coding` commands moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `mode-tools`, installed with `claude plugin install mode-tools@claude-code-usage-line-mode`). Tracked in the manifest like the hooks; `--check` reports edits and `--uninstall` removes them. A project's own agent of the same name wins over these. See [12](12-model-selection.md).
 
 ## Full setup (what the maintainer runs)
 Everything below is what the machine that wrote this kit uses; each step is optional.
-1. `python3 install.py --apply --lang ko --agents` (rules, hooks, status line, team, skills), then `python3 install.py --check`.
+1. `python3 install.py --apply --lang ko --agents` (rules, hooks, team, skills), then `python3 install.py --check`.
 2. Node.js 22.20+ ([08](08-skills.md) shows an install without admin rights), then `npx skills add vercel-labs/skills -s find-skills -g -a claude-code` (read the SKILL.md first; no `-y`).
-3. Connectors in claude.ai or the desktop app: Hugging Face on; others only when a task needs them ([07](07-mcp.md)). `/document` and `/coding` show which to switch; connectors are switched with approval.
+3. Connectors in claude.ai or the desktop app: Hugging Face on; others only when a task needs them ([07](07-mcp.md)).
 4. For local Hugging Face models on an Intel Mac: a separate Python 3.12 venv (for example `uv python install 3.12`) with `torch`, `transformers<4.50` and `numpy<2`; `/hf-models` checks this first.
 Not in the repo on purpose: personal lines in `~/.claude/CLAUDE.md`, theme and notification settings, and sign-ins.
 

@@ -1,8 +1,6 @@
 # 13. 명령 하나로 사용자 전체 설정
 
-`python3 install.py --apply --mods`는 [usage-line-mode](../../mods/usage-line-mode) mod도 로컬 마켓플레이스 `playbook-mods`로 설치합니다(`claude plugin marketplace add`와 `claude plugin install` 실행, Claude Code v2.1.287 이상). 프롬프트 위 한 줄에 모드·언어·프레임워크와 5시간·주간 사용량, 리셋까지 남은 시간을 보여 줍니다. daboy-dev의 usage-line(MIT) 기반입니다. 제거는 `claude plugin uninstall usage-line-mode@playbook-mods`.
-
-`install.py` 없이는 `/plugin install usage-line-mode --marketplace nkangmin/claude-code-starter-kit`(셸에서는 `claude plugin marketplace add nkangmin/claude-code-starter-kit` 다음 `claude plugin install usage-line-mode@claude-code-starter-kit`)로 설치합니다. `claude plugin list`로 확인합니다. 공개 전에 GitHub에서 설치해 보지는 않았습니다.
+상태 표시줄은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼습니다.
 
 [install.py](../../install.py)는 `~/.claude/`에 설정을 더한다. Python 3 표준 라이브러리만 쓴다.
 
@@ -36,7 +34,7 @@ python3 install.py --check
 - 같은 명령을 `python3` 대신 `py`로 실행한다.
 - 훅은 설치기를 실행한 Python으로 직접 시작된다. Python을 옮기거나 업그레이드하면 다시 설치한다.
 - 가드는 PowerShell 도구(`Remove-Item -Recurse`, `rd /s`, `irm ... | iex`)도 본다. 테스트 출력 자르기는 Git Bash에만 적용된다.
-- Git for Windows를 권한다. 나중에 설치하거나 지우면 상태 표시줄이 셸과 맞도록 제거 후 다시 설치한다.
+- Git for Windows를 권한다. 나중에 설치하거나 지우면 제거 후 다시 설치한다.
 
 ## 내 파일을 다루는 방식
 - 없는 키와 목록 항목만 더한다. 기존 값은 그대로 두고 보고한다.
@@ -56,7 +54,6 @@ python3 install.py --check
 | [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read`) | offset·limit 없이 20KB가 넘는 텍스트 파일 Read를 막고 검색 뒤 범위 읽기를 요구한다 | limit을 주면 일부러 통째로 읽을 수 있다. 이미지, PDF, 노트북은 통과. 측정은 [10](10-token-saving.md) |
 | [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | 컨텍스트가 100k 토큰을 넘으면, 그리고 50k 늘 때마다 다시, Claude가 프롬프트를 읽기 전에 한 줄을 더한다: 크기, 매 턴 다시 읽는다는 것, 다른 작업이면 `/handoff` 뒤 `/clear`, 아니면 긴 쓰기는 서브에이전트에, 명령 출력은 짧게 | 크기는 기록에서 마지막 메인 세션 응답의 사용량(입력 + 캐시 읽기 + 캐시 생성). 100k 아래에서는 조용하고 `/clear`나 압축 뒤에는 단계가 처음으로 돌아간다. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP`로 숫자를 바꾼다. 측정은 [10](10-token-saving.md) |
 | [playbook_compact.py](../../setup/hooks/playbook_compact.py) (`SessionStart`, `compact`) | 압축 뒤 프로젝트 루트의 `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` 중 처음 것을 다시 넣는다(끝 8,000자) | 규칙은 다시 넣지 않는다. `CLAUDE.md`는 압축 뒤 이미 다시 읽힌다. 파일이 없으면 조용하다 |
-| [playbook_statusline.py](../../setup/hooks/playbook_statusline.py) | 모델, `~/.claude/mode`가 있을 때만 모드, 컨텍스트, 5시간·주간 한도 사용량 표시 | 터미널 CLI. v2.1.336부터 컨텍스트 퍼센트는 자동 압축 창 기준이라 100%가 압축 시점 |
 | `autoCompactWindow: 200000` | 대화가 1M까지 커지는 것을 막는다 | 오래된 세부가 요약된다 |
 | `MAX_MCP_OUTPUT_TOKENS: 12000` | 큰 MCP 결과를 제한한다 | 큰 결과가 나뉘어 온다 |
 
@@ -67,13 +64,13 @@ python3 install.py --check
 [playbook_stop.py](../../setup/hooks/playbook_stop.py)를 더한다. 턴에서 코드 파일(`.md`, `.json` 같은 메모 제외)을 고치고 마지막 수정 뒤 명령을 하나도 안 돌렸으면, 확인을 돌리거나 검증 안 한 것을 말하라고 한 번 묻는다. 두 번 연속 막지는 않는다(`stop_hook_active`). 드물게 걸리고(아래) 늦을 수 있는 기록으로 판단해서 기본값이 아니다.
 
 ## `--agents` (선택)
-[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/searcher.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/team`, `/handoff`, `/kit-init`, `/hf-models` 스킬과 `/document`, `/coding` 명령(커넥터, 플러그인, 스킬을 읽고 무엇을 켜고 끌지 창에 보여 주며, 커넥터는 승인을 받아 바꾼다). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
+[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/searcher.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/team`, `/handoff`, `/kit-init`, `/hf-models` 스킬. `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `mode-tools`, `claude plugin install mode-tools@claude-code-usage-line-mode`로 설치). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
 
 ## 전체 구성 (만든 사람이 쓰는 그대로)
 이 킷을 만든 컴퓨터가 쓰는 구성이다. 단계마다 선택이다.
 1. `python3 install.py --apply --lang ko --agents`(규칙, 훅, 상태 줄, 팀, 스킬) 후 `python3 install.py --check`.
 2. Node.js 22.20+(관리자 권한 없이 설치하는 법은 [08](08-skills.md)) 후 `npx skills add vercel-labs/skills -s find-skills -g -a claude-code`(SKILL.md를 먼저 읽고, `-y` 없이).
-3. claude.ai나 데스크톱 앱의 커넥터: Hugging Face는 켜고, 나머지는 작업에 필요할 때만([07](07-mcp.md)). `/document`와 `/coding`이 무엇을 바꿀지 보여 주고, 커넥터는 승인을 받아 바꾼다.
+3. claude.ai나 데스크톱 앱의 커넥터: Hugging Face는 켜고, 나머지는 작업에 필요할 때만([07](07-mcp.md)).
 4. Intel Mac에서 Hugging Face 모델을 로컬로 돌릴 때: 따로 만든 Python 3.12 가상환경(예: `uv python install 3.12`)에 `torch`, `transformers<4.50`, `numpy<2`. `/hf-models`가 먼저 확인한다.
 일부러 저장소에 넣지 않은 것: `~/.claude/CLAUDE.md`의 개인 줄, 테마·알림 설정, 로그인.
 

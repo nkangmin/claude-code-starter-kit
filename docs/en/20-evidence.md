@@ -18,7 +18,6 @@ Read in November 2026. "Abstract only" means numbers and limits come from the ab
 | [Memory](https://code.claude.com/docs/en/memory) | Short `CLAUDE.md`; file locations, imports, under 200 lines ([02](02-writing-claude-md.md)) |
 | [Hooks](https://code.claude.com/docs/en/hooks) | Hook input and output format |
 | [Permissions](https://code.claude.com/docs/en/permissions) | Deny rule syntax and its gaps |
-| [Status line](https://code.claude.com/docs/en/statusline) | Context and limit fields; `used_percentage` is of the auto-compact window since v2.1.336 |
 | [Costs](https://code.claude.com/docs/en/costs) | Test output filter, habits |
 | [Sandboxing](https://code.claude.com/docs/en/sandboxing) | Why it is mentioned but not enabled |
 | [Effective context engineering](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) | Minimal, high-signal context (an essay, not an experiment) |

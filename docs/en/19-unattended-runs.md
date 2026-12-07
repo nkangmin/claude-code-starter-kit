@@ -22,4 +22,4 @@ python3 scripts/run_headless.py "/round 1"
 ```
 It runs `claude -p` with only `Read,Write,Bash,Agent`, allows editing just `data/proposal.json`, denies edits to `.env`, `.claude/**` and `scripts/**`, caps turns at 40 and refuses prompts. Check the options against `claude --help` for your version first.
 
-**Limits** `rate_limit_event` ([10](10-token-saving.md)) may not be a stable contract; `/usage` and the status line's `rate_limits` are documented alternatives. Pattern scanning cannot catch secrets in unknown formats. Check `.gitignore` first for new files, and revoke and reissue any secret that has ever been pushed.
+**Limits** `rate_limit_event` ([10](10-token-saving.md)) may not be a stable contract; `/usage` is a documented alternative. Pattern scanning cannot catch secrets in unknown formats. Check `.gitignore` first for new files, and revoke and reissue any secret that has ever been pushed.

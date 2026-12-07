@@ -17,7 +17,6 @@
 | [Best practices](https://code.claude.com/docs/en/best-practices) | 근거로 검증, 강제는 글이 아니라 훅으로. 누가 정하나 표, 프롬프트 전후 비교, `Stop` 훅 예, 버려도 되는 습관([01](01-daily-workflow.md), [03](03-review-and-verification.md)) |
 | [Memory](https://code.claude.com/docs/en/memory) | 짧은 `CLAUDE.md`, 파일 위치, 가져오기, 200줄 아래([02](02-writing-claude-md.md)) |
 | [Hooks](https://code.claude.com/docs/en/hooks), [Permissions](https://code.claude.com/docs/en/permissions) | 훅 입출력 형식, deny 규칙 문법과 빈틈([11](11-hook-guard.md)) |
-| [Status line](https://code.claude.com/docs/en/statusline), [Costs](https://code.claude.com/docs/en/costs), [Prompt caching](https://code.claude.com/docs/en/prompt-caching) | 컨텍스트·한도 필드, 테스트 출력 필터, 습관, 캐시 규칙([10](10-token-saving.md)) |
 | [Permission modes](https://code.claude.com/docs/en/permission-modes), [Sandboxing](https://code.claude.com/docs/en/sandboxing) | 모드 표, 모든 모드의 deny, 샌드박스가 덮는 것과 아닌 것([04](04-permissions-sandbox.md)) |
 | [Sessions](https://code.claude.com/docs/en/sessions), [Checkpointing](https://code.claude.com/docs/en/checkpointing) | 이어가기, 갈라치기, 기록 보관, `/rewind`([05](05-sessions-handoff.md), [01](01-daily-workflow.md)) |
 | [Common workflows](https://code.claude.com/docs/en/common-workflows) | plan mode, `--worktree`, `.worktreeinclude`([06](06-parallel-work.md)) |

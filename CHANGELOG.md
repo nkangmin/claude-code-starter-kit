@@ -3,6 +3,8 @@
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
 ## Unreleased
+- **Removed:** the `/document` and `/coding` commands (`setup/commands`, `templates/basic/.claude/commands`, and their `--agents` entries). They moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `mode-tools`, installed with `claude plugin install mode-tools@claude-code-usage-line-mode`).
+- **Removed:** the status line (`playbook_statusline.py`, `statusLine` setting), the `mods/` folder with the usage-line-mode plugin, and `install.py --mods`. The status line moved to https://github.com/nkangmin/claude-code-usage-line-mode.
 - **Removed:** the `/toolkit` skill (`pick.py`, `switch.py`, `lang.py`, `find.py`), `toolkit.json` and its seed, and the `/기본` command. Account plugins can only be switched in the app window, so `/document` and `/code` now only read your connectors, plugins and skills and list what to turn on and off (connectors are switched with approval). The usage-line-mode mod and `--mods` stay.
 
 ## 1.7.0 (2026-12-05)

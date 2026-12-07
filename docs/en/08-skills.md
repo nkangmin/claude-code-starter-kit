@@ -24,7 +24,7 @@ argument-hint: "[round]"
 ## Absolute rules
 - Never overturn a VETO or skip the check.
 ```
-For any project, `/team` (size the task and propose agents) `/handoff` (handoff note), `/kit-init` (a short, verified project CLAUDE.md), `/hf-models` (find, compare and load Hugging Face models), plus the `/document` and `/coding` commands, are in [templates/basic](../../templates/basic).
+For any project, `/team` (size the task and propose agents) `/handoff` (handoff note), `/kit-init` (a short, verified project CLAUDE.md), `/hf-models` (find, compare and load Hugging Face models) are in [templates/basic](../../templates/basic).
 
 **Finding skills** [vercel-labs/skills](https://github.com/vercel-labs/skills) (about 42k stars on GitHub) ships the `find-skills` skill and the `skills` CLI (registry skills.sh). It needs Node.js 22.20+.
 - `npx skills find <query>` searches; `npx skills add <owner/repo> -s <skill> -g -a claude-code` installs globally into `~/.claude/skills/`; `npx skills update` and `npx skills remove` update and remove.
@@ -39,13 +39,12 @@ For any project, `/team` (size the task and propose agents) `/handoff` (handoff 
 - `/handoff`: write a handoff note (this kit).
 - `/kit-init`: a short, verified project CLAUDE.md (this kit).
 - `/hf-models`: find, compare (up to 5: params, license, gated, downloads, updated) and load Hugging Face models; uses the Hugging Face connector if connected, else the public API; never asks for HF_TOKEN in chat; states the download size and waits for OK before downloading weights (this kit).
-- `/document` and `/coding`: read your connectors, plugins and skills and show what to turn on and off in a window (connectors switched with approval) (this kit).
 - plugin-dev (Anthropic): validates plugins, agents and skills.
 - code-review and Claude Security (Anthropic): review and security.
 - commit-commands (Anthropic): commit and PR commands.
 
 Install the Anthropic plugins from the app's plugin directory or `/plugin`. Connectors are in [07](07-mcp.md).
 
-**Per-task tools** `/document` and `/coding` read your connectors, plugins and skills and show what to turn on and off for that kind of task in a window; connectors are switched with your approval. They do not install anything. Plugins synced from claude.ai can only be switched in the app window or claude.ai settings. `claude plugin details <name>` shows a plugin's always-on token cost.
+**Per-task tools** The `/document` and `/coding` commands moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `mode-tools`, installed with `claude plugin install mode-tools@claude-code-usage-line-mode`). Plugins synced from claude.ai can only be switched in the app window or claude.ai settings. `claude plugin details <name>` shows a plugin's always-on token cost.
 
 **Limits** Copies drift apart when only one side is edited. Skills are instructions and enforce nothing.

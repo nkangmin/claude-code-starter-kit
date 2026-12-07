@@ -10,7 +10,6 @@
   python3 install.py --uninstall     remove what this installer added
   python3 install.py --check         report where the installed copy differs from this repo
   python3 install.py --apply --agents  also add the task-sized team (agents) and /team, /handoff skills
-  python3 install.py --apply --mods  also install the usage-line-mode status-line mod (needs the claude CLI)
   --lang ko   Korean CLAUDE.md rules      --claude-dir DIR   default ~/.claude
 
 Existing values are never overwritten: only missing keys and list items are added.
@@ -21,32 +20,26 @@ import json
 import os
 import shutil
 import sys
-import subprocess
 import time
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent / "setup"
 BEGIN, END = "<!-- playbook:begin -->", "<!-- playbook:end -->"
 MANIFEST = "playbook-manifest.json"
-HOOKS = ["playbook_guard.py", "playbook_trim_tests.py", "playbook_statusline.py",
+HOOKS = ["playbook_guard.py", "playbook_trim_tests.py",
          "playbook_nudge.py", "playbook_compact.py", "playbook_stop.py", "playbook_read_guard.py", "playbook_context.py"]
 # (event, matcher on macOS/Linux, matcher on Windows, file); None = no matcher
 EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("PreToolUse", "Bash", "Bash", HOOKS[1]),
-          ("PostToolUseFailure", "Bash", "Bash", HOOKS[3]),
-          ("SessionStart", "compact", "compact", HOOKS[4]),
-          ("PreToolUse", "Read", "Read", HOOKS[6]),
-          ("UserPromptSubmit", None, None, HOOKS[7])]
-STOP = ("Stop", None, None, HOOKS[5])
-# --mods: status-line mod (usage-line plus mode), installed through a local marketplace
-MODS_SOURCE = Path(__file__).resolve().parent / "mods"
-MOD_COMMANDS = [["plugin", "marketplace", "add", str(MODS_SOURCE)],
-                ["plugin", "install", "usage-line-mode@playbook-mods"]]
+          ("PostToolUseFailure", "Bash", "Bash", HOOKS[2]),
+          ("SessionStart", "compact", "compact", HOOKS[3]),
+          ("PreToolUse", "Read", "Read", HOOKS[5]),
+          ("UserPromptSubmit", None, None, HOOKS[6])]
+STOP = ("Stop", None, None, HOOKS[4])
 # --agents: task-sized team and skills, copied from templates/basic/.claude (paths relative to ~/.claude)
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
 TEAM = ["agents/searcher.md", "agents/implementer.md", "agents/reviewer.md", "agents/web-reader.md",
-        "skills/team/SKILL.md", "skills/handoff/SKILL.md", "skills/kit-init/SKILL.md", "skills/hf-models/SKILL.md",
-        "commands/document.md", "commands/coding.md"]
+        "skills/team/SKILL.md", "skills/handoff/SKILL.md", "skills/kit-init/SKILL.md", "skills/hf-models/SKILL.md"]
 
 
 def installed_path(root, key):
@@ -58,7 +51,7 @@ WINDOWS = os.name == "nt"
 
 
 def commands(root, stop_gate=False):
-    """(status line command, [(event, matcher, hook handler)]) for this operating system."""
+    """[(event, matcher, hook handler)] for this operating system."""
     events = EVENTS + [STOP] * stop_gate
     if not WINDOWS:
         default = Path("~/.claude").expanduser().resolve()
@@ -67,23 +60,19 @@ def commands(root, stop_gate=False):
         def line(name):
             return 'python3 "%s/hooks/%s"' % (folder, name)
 
-        return line("playbook_statusline.py"), [
+        return [
             (event, matcher, {"type": "command", "command": line(name)}) for event, matcher, _, name in events]
     # Windows: hooks are spawned directly (exec form), so no shell or "python3" name is needed.
     python = Path(sys.executable).as_posix()
-    handlers = [(event, matcher, {"type": "command", "command": python, "args": [(root / "hooks" / name).as_posix()]})
-                for event, _, matcher, name in events]
-    # The status line has no exec form. It runs in Git Bash, or in PowerShell when Git is absent.
-    status = '"%s" "%s"' % (python, (root / "hooks" / HOOKS[2]).as_posix())
-    return status if shutil.which("git") else "& " + status, handlers
+    return [(event, matcher, {"type": "command", "command": python, "args": [(root / "hooks" / name).as_posix()]})
+            for event, _, matcher, name in events]
 
 
-def profile(lean, status):
+def profile(lean):
     """(scalar values, list items) to add."""
     values = {
         ("autoCompactWindow",): 200000,
         ("env", "MAX_MCP_OUTPUT_TOKENS"): "12000",
-        ("statusLine",): {"type": "command", "command": status},
     }
     lists = {("permissions", "deny"): ["Read(**/.env)", "Read(~/.ssh/**)", "Read(~/.aws/**)"]}
     if lean:
@@ -122,8 +111,8 @@ def has_hook(settings, handler):
 
 
 def merge(settings, lean, root, record, stop_gate=False):
-    status, hooks = commands(root, stop_gate)
-    values, lists = profile(lean, status)
+    hooks = commands(root, stop_gate)
+    values, lists = profile(lean)
     changes = []
     for path, value in values.items():
         node, key, name = parent(settings, path), path[-1], ".".join(path)
@@ -264,8 +253,6 @@ def main(argv=None):
     ap.add_argument("--stop-gate", action="store_true")
     ap.add_argument("--agents", action="store_true",
                     help="also install the searcher/implementer/reviewer agents and /team, /handoff skills")
-    ap.add_argument("--mods", action="store_true",
-                    help="also install the usage-line-mode status-line mod with the claude CLI")
     ap.add_argument("--lang", choices=["en", "ko"], default="en")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
@@ -319,8 +306,6 @@ def main(argv=None):
             copies.append((source, target))
             changes.append("copy %s" % (name if "/" in name else "hooks/" + name))
 
-    if args.mods:
-        changes.append("install mod usage-line-mode (claude plugin marketplace add mods, then install)")
 
     block = "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % args.lang)).read_text(encoding="utf-8"), END)
     new_md = md
@@ -352,10 +337,6 @@ def main(argv=None):
     write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     if new_md != md:
         write(md_path, new_md)
-    if args.mods:
-        for cmd in MOD_COMMANDS:
-            done = subprocess.run(["claude", *cmd], capture_output=True, text=True)
-            print("  claude %s: %s" % (" ".join(cmd[:2]), "ok" if done.returncode == 0 else "failed: " + done.stderr.strip()))
     print("Installed. Start a new session to use it.")
     return 0
 

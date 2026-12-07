@@ -8,12 +8,7 @@
     {
       "name": "starter-kit",
       "source": "./setup",
-      "description": "Bash guard, large-read guard, test trimming, failure nudge, context note and compact hooks; searcher/implementer/reviewer/web-reader agents; /team, /handoff and /kit-init /hf-models, /document and /coding."
-    },
-    {
-      "name": "usage-line-mode",
-      "source": "./mods/usage-line-mode",
-      "description": "Status-line mod for the Claude app: usage bars (context, 5-hour, weekly) plus the current /coding·/document mode read from ~/.claude/mode. Needs the app; not drawn in a plain terminal."
+      "description": "Bash guard, large-read guard, test trimming, failure nudge, context note and compact hooks; searcher/implementer/reviewer/web-reader agents; /team, /handoff and /kit-init /hf-models."
     }
   ]
 }
