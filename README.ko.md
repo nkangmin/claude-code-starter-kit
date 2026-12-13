@@ -52,8 +52,27 @@ python3 install.py --uninstall
 
 **플러그인으로 설치** (macOS, Linux, Git Bash가 있는 Windows. `install.py`와 같이 쓰지 않는다). 훅, 핵심 규칙, 에이전트, 스킬이 들어온다:
 ```text
-/plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
+/plugin marketplace add nkangmin/claude-code-starter-kit
 ```
+```text
+/plugin install starter-kit@claude-code-starter-kit
+```
+
+### 플러그인이 실행하는 것과 한계
+훅은 [setup/hooks](setup/hooks)의 Python 3 표준 라이브러리 스크립트로, 로컬에서 실행된다. 네트워크 요청을 하지 않고 서버나 데몬을 띄우지 않는다.
+
+| 훅 | 하는 일 |
+|---|---|
+| 명령 가드 (Bash, PowerShell) | 되돌리기 어려운 명령 전에 묻는다. 승인은 하지 않는다 |
+| 출력 줄이기 (Bash) | 단순한 테스트·빌드·린트 명령을 출력이 짧아지게 고쳐 쓴다. 원래 명령이 내 allow 규칙으로 이미 허용되고, deny·ask 규칙에 걸리지 않고, 관리 설정 파일이 없을 때만 "allow"로 답한다 |
+| 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기와 의존성 폴더 전체 검색을 막고 Grep 출력을 제한한다 |
+| 세션·입력·압축·실패 알림 | 작업 규칙, 모호한 요청 확인, 컨텍스트 크기, 진행 파일, 반복 실패를 Claude의 컨텍스트에 짧게 덧붙인다 |
+
+- **읽는 것:** 세션 로그, Claude 설정 파일(allow 규칙과 작업 규칙 확인), 프로젝트 진행 파일. 훅은 아무것도 밖으로 보내지 않는다.
+- **쓰는 것:** `~/.claude`의 작은 상태 파일, 임시 폴더의 비공개 로그(테스트 전체 출력).
+- **네트워크:** `/hf-models`나 에이전트를 쓸 때만. `curl`로 Hugging Face 공개 API 검색, Claude Code 자체 도구와 권한으로 웹 페이지 읽기.
+- **끄기:** `PLAYBOOK_DISABLED_HOOKS`(예: `trim`)를 설정하거나 플러그인을 제거한다.
+- **보안 경계가 아니다:** 가드는 실수를 잡는 장치라 바꿔 쓴 명령은 지나갈 수 있다. 권한 규칙과 샌드박스를 켜 둔다([04](docs/ko/04-permissions-sandbox.md)).
 
 **프로젝트 하나에만:** [templates/basic](templates/basic)을 프로젝트 루트에 복사하고 `<...>` 줄을 채운다.
 

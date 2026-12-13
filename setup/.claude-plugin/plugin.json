@@ -8,6 +8,7 @@
   "homepage": "https://github.com/nkangmin/claude-code-starter-kit",
   "repository": "https://github.com/nkangmin/claude-code-starter-kit",
   "license": "MIT",
+  "network": {"hosts": ["huggingface.co"]},
   "keywords": [
     "guard",
     "hooks",

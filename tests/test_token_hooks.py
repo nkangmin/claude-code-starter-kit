@@ -162,7 +162,7 @@ class ReadGuard(unittest.TestCase):
             self.assertEqual(bool(guard.reason({"file_path": str(path)}, str(root))), blocked, name)
             for extra in ({"limit": 5}, {"offset": 2}, {"allow_large": True}):
                 self.assertIsNone(guard.reason(dict(extra, file_path=str(path)), str(root)))
-        self.assertFalse(guard.is_noisy("/home/build/repo/a.py", "/home/build/repo"))
+        self.assertFalse(guard.is_noisy("/srv/build/repo/a.py", "/srv/build/repo"))
 
     def test_very_large_file_is_not_offered_whole(self):
         root = Path(tempfile.mkdtemp())

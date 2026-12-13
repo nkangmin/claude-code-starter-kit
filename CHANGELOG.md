@@ -2,7 +2,7 @@
 
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-14)
 - **Chief orchestrator:** L0-L3 sizing by uncertainty, coupling, blast radius and cost vs benefit; new agents `chief-orchestrator` (sonnet), `architect`, `debugger`, `guide`; `searcher` became `scout`; `/team` became `/orchestrate`. Opus only for `architect` or `reviewer` on high-risk work. Parallel implementers get owned files, a do-not-touch list and a verify command; replies use five fixed keys; escalations are recorded in PLAN.md or PROGRESS.md. All agents have a turn limit and a reply limit.
 - **Beginners:** `/start` (project and safety check), `/safe-ask`, a wider vague-request hook (a regex, it can miss), plain-language guard prompts. Coach mode now persists: `/start` turns it on, `/start off` turns it off, `PLAYBOOK_COACH=1` or `0` overrides.
 - **Hugging Face:** the chief orchestrator and `/orchestrate` route model, dataset and Space work by L0-L3; `/hf-models` extracts only the needed public API fields and checks more at higher levels; agents refuse unapproved weight downloads, `trust_remote_code=True` and plain `HF_TOKEN`; `/start` mentions both.

@@ -52,8 +52,27 @@ Read [what it changes](docs/en/13-install.md) first.
 
 **As a plugin** (macOS, Linux, and Windows with Git Bash; do not combine with `install.py`). Hooks, core rules, agents and skills:
 ```text
-/plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
+/plugin marketplace add nkangmin/claude-code-starter-kit
 ```
+```text
+/plugin install starter-kit@claude-code-starter-kit
+```
+
+### What the plugin runs, and its limits
+Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run locally. They make no network requests and start no server or daemon.
+
+| Hook | What it does |
+|---|---|
+| Command guard (Bash, PowerShell) | Asks before commands that are hard to undo; never approves |
+| Output trim (Bash) | Rewrites a plain test, build or lint command to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no managed settings file is found |
+| Read guard (Read, Grep, Glob) | Refuses whole reads of large files and match-all searches over dependency folders; caps Grep output |
+| Session, prompt, compaction and failure notes | Add short text to Claude's context: working rules, vague-request check, context size, progress file, repeated failures |
+
+- **Reads:** the session log, your Claude settings files (for the allow rules and working rules) and the project's progress file. Nothing is sent anywhere by the hooks.
+- **Writes:** small state files in `~/.claude`, and full test output in a private log in the temp folder.
+- **Network:** only if you use `/hf-models` or the agents: public Hugging Face API searches with `curl`, and web pages through Claude Code's own tools and permissions.
+- **Turn off:** set `PLAYBOOK_DISABLED_HOOKS` (for example `trim`), or uninstall the plugin.
+- **Not a security boundary:** the guard catches mistakes; a rewritten command can get past it. Keep permission rules and the sandbox on ([04](docs/en/04-permissions-sandbox.md)).
 
 **For one project:** copy [templates/basic](templates/basic) into the project root and fill in the `<...>` lines.
 

@@ -143,7 +143,7 @@ class Guard(unittest.TestCase):
 
     def test_heredoc_fed_to_an_interpreter_is_code(self):
         for runner in ("python3", "python3 -", "bash", "sh", "node", "/usr/bin/env python3"):
-            command = "%s <<'EOF'\nimport shutil\nshutil.rmtree('/home/x')\nEOF" % runner
+            command = "%s <<'EOF'\nimport shutil\nshutil.rmtree('/home/me')\nEOF" % runner
             self.assertEqual(playbook_guard.check(command), "recursive delete", command)
         self.assertEqual(playbook_guard.check("cat <<EOF | python3\nos.system('rm -rf ~/p')\nEOF"),
                          "recursive delete")
