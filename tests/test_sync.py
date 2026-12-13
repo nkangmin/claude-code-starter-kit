@@ -35,7 +35,7 @@ class Sync(unittest.TestCase):
 
     def test_plugin_and_marketplace_agree(self):
         plugin = load(SETUP / ".claude-plugin" / "plugin.json")
-        entry, = load(ROOT / ".claude-plugin" / "marketplace.json")["plugins"]
+        entry, _lite = load(ROOT / ".claude-plugin" / "marketplace.json")["plugins"]  # lite: test_directory.py
         self.assertRegex(plugin["version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(entry.get("version", plugin["version"]), plugin["version"])
         self.assertEqual((entry["name"], entry["description"]), (plugin["name"], plugin["description"]))
