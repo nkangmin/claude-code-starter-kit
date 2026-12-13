@@ -1,0 +1,36 @@
+# 21. 초보자 5분 시작
+
+## 1. 설치 (1분)
+Claude Code와 Python 3, git이 필요하다. Windows는 [Git for Windows](https://git-scm.com/download/win)도 설치한다. Claude Code 입력창에 한 줄씩 넣는다:
+```text
+/plugin marketplace add nkangmin/claude-code-starter-kit
+```
+```text
+/plugin install starter-kit@claude-code-starter-kit
+```
+그다음 새 세션을 연다.
+
+## 2. 첫 명령 (2분)
+내 프로젝트 폴더에서 `claude`를 켜고:
+```text
+/starter-kit:start
+```
+같은 이름의 다른 명령이 없으면 `/start`만 쳐도 된다. 프로젝트 구조, 안전 점검(비밀 파일 읽기를 막는 deny 규칙, `.gitignore`, CLAUDE.md, git), 바로 써 볼 프롬프트 3개, 기본 조작을 보여 준다. 비밀 파일은 열지 않고 프로젝트 파일은 바꾸지 않는다. 고칠 것은 단계마다 `예`를 받고 한다. 코치 모드 설정만 Claude 설정 폴더에 저장한다. (`install.py`로 설치했다면 `--agents`가 있어야 `/start`가 생긴다.)
+
+## 3. 다섯 가지 막막함
+| 상황 | 할 일 |
+|---|---|
+| 뭐라고 써야 할지 모름 | `/start`의 예시를 그대로 복사한다. 또는 "이 프로젝트가 뭘 하는지 설명해줘" |
+| "다 고쳐줘"라고 해버림 | 고치기 전에 목표, 바꿀 파일, 위험도를 먼저 보여 준다. 읽고 `응` 또는 `더 좁게`. 표현에 따라 놓칠 수 있으니, 안 나오면 "바꾸기 전에 계획부터 보여줘" |
+| 확인 창이 떠서 겁남 | 가드의 확인 창에는 이유와 물어볼 말이 나온다. 모르겠으면 **No**를 누르고 "이 명령이 뭘 하는지 설명해줘" |
+| 느려짐, 토큰 경고, 요약됨 | 같은 작업이면 `/compact`, 다른 작업이면 `/handoff` → `/clear` → "Read SESSION_NOTES.md and continue" |
+| 다음에 뭘 할지 모름 | "다음에 뭘 하면 돼?" (`guide` 에이전트가 안전한 다음 행동을 알려 준다) |
+
+## 4. 되돌리기
+`Esc`는 실행 중인 작업을 멈춘다. `/rewind`는 바꾸기 전 시점으로 돌아간다. git 저장소라면 큰 작업 전에 커밋해 둔다.
+
+## 설명을 쉽게 받고 싶다면
+`/start`를 실행하면 코치 모드가 켜져, 변경할 때마다 "무엇을 바꿨고, 어떻게 확인하고, 다음에 뭘 할지"를 쉬운 말로 붙인다(토큰을 조금 더 쓴다). 새 세션에서도 유지되며 `/start off`(플러그인은 `/starter-kit:start off`)로 끈다. 환경 변수 `PLAYBOOK_COACH=1` 또는 `0`은 저장된 설정보다 우선한다.
+
+## 한계
+가드와 확인 절차는 실수를 줄이는 장치이지 보안 경계가 아니다([4](04-permissions-sandbox.md), [11](11-hook-guard.md)).

@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Print a short summary of a project for /start. Secret files are never opened and no
+project file is changed. `--coach on|off` saves coach mode in the Claude config folder."""
+import json
+import os
+import re
+import sys
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+MANIFESTS = {"package.json": ("JavaScript/TypeScript", "npm test"), "pyproject.toml": ("Python", "pytest"),
+             "requirements.txt": ("Python", "pytest"), "go.mod": ("Go", "go test ./..."),
+             "Cargo.toml": ("Rust", "cargo test"), "pom.xml": ("Java (Maven)", "mvn test"),
+             "build.gradle": ("Java/Kotlin (Gradle)", "./gradlew test"),
+             "build.gradle.kts": ("Java/Kotlin (Gradle)", "./gradlew test")}
+GENERATED = {"package.json": ["node_modules/"], "pyproject.toml": ["__pycache__/", ".venv/"],
+             "requirements.txt": ["__pycache__/", ".venv/"], "Cargo.toml": ["target/"], "pom.xml": ["target/"],
+             "build.gradle": ["build/"], "build.gradle.kts": ["build/"]}
+SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", "bin", "obj"}
+
+
+def config_dir():
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"))
+
+
+def set_coach(value):
+    """Save "on" or "off", private to this user where the system supports it."""
+    folder = config_dir() / "playbook-state"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = folder / "coach"
+    with os.fdopen(os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(value + "\n")
+    for target, mode in ((folder, 0o700), (path, 0o600)):
+        try:
+            os.chmod(target, mode)
+        except OSError:
+            pass
+
+
+def secret(name):
+    low = name.lower()
+    if low.endswith((".example", ".sample", ".template")):
+        return False
+    return low == ".env" or low.startswith(".env.") or low.endswith((".pem", ".key")) or low == "credentials.json"
+
+
+def text(path):
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="ignore")
+    except OSError:
+        return ""
+
+
+def ignored(root, relative):
+    """Whether the .gitignore files cover this path (the common pattern forms; git itself is not run)."""
+    parts, hit = Path(relative).parts, False
+    for depth in range(len(parts)):
+        sub = parts[depth:]
+        for line in text(root.joinpath(*parts[:depth], ".gitignore")).splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            pattern = re.sub(r"^(\*\*/)+", "", line.lstrip("!").rstrip("/"))
+            names = sub[:-1] if line.endswith("/") else sub
+            if "/" in pattern:
+                found = any(fnmatchcase("/".join(sub[:i]), pattern.lstrip("/")) for i in range(1, len(names) + 1))
+            else:
+                found = any(fnmatchcase(n, pattern) for n in names)
+            if found:
+                hit = not line.startswith("!")
+    return hit
+
+
+def scan(root, home=None):
+    root = Path(root)
+    config = Path(home) / ".claude" if home else config_dir()
+    top = sorted(p for p in root.iterdir() if p.name not in SKIP)
+    stacks = ["%s (test: %s, from %s)" % (*MANIFESTS[p.name], p.name) for p in top if p.name in MANIFESTS]
+    if any(p.suffix in (".csproj", ".sln") for p in top):
+        stacks.append(".NET (test: dotnet test)")
+    secrets, seen = [], 0
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP]
+        seen += len(files)
+        secrets += [os.path.relpath(os.path.join(folder, f), root) for f in files if secret(f)]
+        if seen > 5000:
+            break
+    denied = []
+    for settings in (root / ".claude" / "settings.json", root / ".claude" / "settings.local.json",
+                     config / "settings.json"):
+        try:
+            rules = json.loads(text(settings))["permissions"]["deny"]
+            denied += [r[5:-1].split("/")[-1] for r in rules if r.startswith("Read(") and ".env" in r]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+    has_claude_md = any((root / p).is_file() for p in ("CLAUDE.md", ".claude/CLAUDE.md"))
+    lines = ["stack: " + ("; ".join(stacks) or "not detected"),
+             "folders: " + (", ".join(p.name for p in top if p.is_dir() and not p.name.startswith("."))[:200] or "none"),
+             "files: " + (", ".join(p.name for p in top if p.is_file() and not secret(p.name))[:300] or "none"),
+             "CLAUDE.md: " + ("present" if has_claude_md else "MISSING")]
+    if secrets:
+        lines.append("secret files: " + ", ".join(secrets[:5]))
+
+    def warn(problem, step):
+        lines.extend(["WARNING: " + problem, "  next (after one yes): " + step])
+
+    env = [s for s in secrets if os.path.basename(s).lower().startswith(".env")]
+    exposed = [s for s in env if not any(fnmatchcase(os.path.basename(s), p) for p in denied)]
+    if exposed:
+        warn("no deny rule stops Claude from reading .env files (%s)" % ", ".join(exposed[:5]),
+             'add "Read(**/.env)" and "Read(**/.env.*)" to permissions.deny in .claude/settings.json')
+    missing = [os.path.basename(s) for s in secrets if not ignored(root, s)]
+    if not env and not ignored(root, ".env"):
+        missing.append(".env")
+    missing += [e for name in GENERATED for e in GENERATED[name]
+                if (root / name).is_file() and not ignored(root, os.path.join(e.rstrip("/"), "x"))]
+    missing = list(dict.fromkeys(missing))
+    if missing:
+        warn(".gitignore does not list: " + ", ".join(missing[:8]),
+             "append those lines to .gitignore (nothing is removed; a file git already tracks stays tracked)")
+    if not has_claude_md:
+        warn("no CLAUDE.md, so Claude has no project notes", "run /kit-init to draft a short one")
+    if not any((p / ".git").exists() for p in (root, *root.resolve().parents)):
+        warn("not a git repository, so changes are hard to undo",
+             "fix .gitignore first, then run git init and make a first commit")
+    return "\n".join(lines)
+
+
+def main(argv):
+    out = []
+    if argv[:1] == ["--coach"]:
+        value = argv[1] if len(argv) > 1 else ""
+        if value not in ("on", "off"):
+            print("usage: scan.py [folder] | --coach on|off")
+            return 2
+        try:
+            set_coach(value)
+            out.append("coach mode: " + value)
+        except OSError:
+            out.append("coach mode: could not be saved")
+        argv = argv[2:]
+        if value == "off":
+            argv = None
+    if argv is not None:
+        out.append(scan(argv[0] if argv else os.getcwd()))
+    sys.stdout.buffer.write(("\n".join(out) + "\n").encode("utf-8", errors="replace"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

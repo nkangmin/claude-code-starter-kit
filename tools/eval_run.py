@@ -52,21 +52,24 @@ def summary(trials):
             sum(u["turns"] for u in used) / len(used))
 
 
-def claude_command(prompt, model=None, vanilla=False):
+def claude_command(prompt, model=None, vanilla=False, plugin=None, allow=None):
     """The headless run for one trial. vanilla leaves out user-level settings and rules
     (~/.claude: CLAUDE.md, hooks, deny rules, plugins), so the kit can be compared on and off."""
     return (["claude", "-p", prompt, "--permission-mode", "acceptEdits", "--permission-prompts", "none",
              "--no-session-persistence", "--output-format", "json"] + (["--model", model] if model else [])
-            + (["--setting-sources", "project,local"] if vanilla else []))
+            + (["--setting-sources", "project,local"] if vanilla else [])
+            + (["--plugin-dir", plugin] if plugin else []) + (["--allowedTools", allow] if allow else []))
 
 
-def trial(task, model, timeout, keep=None, label="", vanilla=False):
+def trial(task, model, timeout, keep=None, label="", vanilla=False, plugin=None, allow=None):
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp) / "work"
         shutil.copytree(Path(task["dir"]).expanduser(), work, ignore=IGNORE, symlinks=True)
-        command = claude_command(task["prompt"], model, vanilla)
+        command = claude_command(task["prompt"], model, vanilla, plugin, allow)
+        # a plugin under test must add its rules even if ~/.claude (excluded by vanilla) already has them
+        env = dict(os.environ, PLAYBOOK_FORCE_RULES="1") if plugin and vanilla else None
         try:
-            run = subprocess.run(command, cwd=work, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+            run = subprocess.run(command, cwd=work, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, env=env)
             answer = run.stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
             answer, check = "timeout", None
@@ -93,6 +96,8 @@ def main(argv=None):
     ap.add_argument("--keep", help="folder to save failed trials (files, Claude's answer, check output)")
     ap.add_argument("--vanilla", action="store_true",
                     help="leave out ~/.claude settings and rules (setting sources project,local) for an on/off comparison")
+    ap.add_argument("--plugin-dir", help="load this plugin for every trial")
+    ap.add_argument("--allow", help="extra allowed tools, for example 'Bash(python3 -m unittest *)'")
     ap.add_argument("--out", help="append one JSON line per trial (task, model, passed, tokens, cost, turns)")
     args = ap.parse_args(argv)
     tasks = [json.loads(line) for line in open(args.tasks, encoding="utf-8") if line.strip()]
@@ -109,7 +114,8 @@ def main(argv=None):
         return 0
     results, everything = {}, []
     for task in tasks:
-        trials = [trial(task, args.model, args.timeout, args.keep, "%s-%d" % (task["id"], i + 1), args.vanilla) for i in range(args.k)]
+        trials = [trial(task, args.model, args.timeout, args.keep, "%s-%d" % (task["id"], i + 1), args.vanilla,
+                        args.plugin_dir and str(Path(args.plugin_dir).resolve()), args.allow) for i in range(args.k)]
         results[task["id"]] = [passed for passed, _ in trials]
         everything += trials
         tokens, cost, turns = summary(trials)
@@ -119,7 +125,7 @@ def main(argv=None):
             with open(args.out, "a", encoding="utf-8") as f:
                 for passed, usage in trials:
                     f.write(json.dumps({"task": task["id"], "model": args.model or "default",
-                                        "setup": "vanilla" if args.vanilla else "user", "passed": passed,
+                                        "setup": "plugin" if args.plugin_dir else "vanilla" if args.vanilla else "user", "passed": passed,
                                         **(usage or {})}) + "\n")
     capable, consistent = scores(results)
     tokens, cost, turns = summary(everything)

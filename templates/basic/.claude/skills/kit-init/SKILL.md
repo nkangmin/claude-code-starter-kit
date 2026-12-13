@@ -25,4 +25,4 @@ Goal: a project CLAUDE.md of at most 15 lines that holds only what Claude cannot
 - A `CLAUDE.md` already exists: do not overwrite it. Show a diff of at most 10 changed lines (fix wrong commands, cut stale or obvious lines) and apply it only after the user agrees.
 - If `.claude/settings.json` has no deny rules for secrets and the project has `.env` files, suggest `"deny": ["Read(.env)", "Read(.env.*)"]`; do not write it unasked.
 
-**5. Report** The file, which commands were run and their results, and what was left out and why, in at most 8 lines.
+**5. Report** The file, which commands were run and their results, and what was left out and why, in at most 8 lines. For a beginner, add one line: `/start` shows prompts to try next.

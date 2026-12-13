@@ -23,12 +23,20 @@ python3 install.py --check
 ```
 `~/.claude`가 이 저장소와 다른 곳(훅 파일, `settings.json`에 빠진 훅, 오래되었거나 고친 규칙 블록)을 보고하고, 하나라도 있으면 종료 코드 1. 아무것도 쓰지 않는다.
 
-## 플러그인 (훅, 에이전트, 스킬)
-규칙 없이 훅과 에이전트 팀만 원하면 대신 Claude Code 플러그인으로 설치한다:
+## 플러그인 (훅, 규칙, 에이전트, 스킬)
+`install.py` 대신 Claude Code 플러그인으로 설치할 수 있다:
 ```text
 /plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
 ```
-셸에서는 `claude plugin marketplace add nkangmin/claude-code-starter-kit` 뒤 `claude plugin install starter-kit@claude-code-starter-kit`. 가드, 테스트 출력 자르기, 넛지, compact 훅([setup/hooks/hooks.json](../../setup/hooks/hooks.json)), 읽기 가드 훅, 컨텍스트 알림 훅, 검색자·구현자·리뷰어·웹 읽기 에이전트(이름은 `starter-kit:searcher` 식), `/starter-kit:team`, `/starter-kit:handoff`, `/starter-kit:kit-init` `/starter-kit:hf-models` 스킬을 더한다. `--plugin-dir setup`으로 띄운 headless 실행에서 에이전트 넷과 `team`이 보였다(`handoff`는 사용자 전용이라 모델에게 안 보인다). 플러그인의 `CLAUDE.md`는 컨텍스트로 불러지지 않으므로 규칙, deny 규칙, 상태 표시줄, 설정은 더하지 않는다. **플러그인과 `install.py` 중 하나만 쓴다.** 둘 다 쓰면 모든 훅이 두 번 돈다. 플러그인은 `python3`을 부르므로 Windows에서는 `install.py`를 쓴다. `claude plugin validate`로 검증했고, GitHub에서 실제로 설치해 보는 것은 공개 전에 시험하지 않았다.
+셸에서는 `claude plugin marketplace add nkangmin/claude-code-starter-kit` 뒤 `claude plugin install starter-kit@claude-code-starter-kit`.
+
+- 훅: 명령 가드, 읽기·Grep 상한, 테스트·빌드 출력 자르기, 반복 실패 넛지, 컨텍스트 알림, 모호한 요청 확인, 압축 뒤 진행 파일 다시 넣기([hooks.json](../../setup/hooks/hooks.json)).
+- 규칙: 플러그인의 `CLAUDE.md`는 불러지지 않으므로 SessionStart 훅이 짧은 규칙을 넣는다. `install.py`가 이미 넣었으면 조용히 있는다.
+- 에이전트 8개([22](22-orchestrator.md)), 스킬 `/starter-kit:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`.
+- deny 규칙과 설정은 플러그인이 더하지 못한다(`/start`가 `.env` 보호가 없으면 알려 준다).
+- **플러그인과 `install.py` 중 하나만 쓴다.** 둘 다 쓰면 훅이 두 번 돈다.
+- Windows: 훅은 bash에서 `python3`, `python`, `py -3` 순으로 시도한다. Git Bash가 없으면 플러그인 훅이 돌지 않으니 `install.py`를 쓴다. Windows에서 직접 확인하지는 않았다.
+- 끄기: `PLAYBOOK_DISABLED_HOOKS=guard,read,trim,nudge,context,scope,session,compact`(필요한 것만, `all`).
 
 ## Windows
 - 같은 명령을 `python3` 대신 `py`로 실행한다.
@@ -40,6 +48,7 @@ python3 install.py --check
 - 없는 키와 목록 항목만 더한다. 기존 값은 그대로 두고 보고한다.
 - 쓰기 전에 `settings.json`, `CLAUDE.md`, claude.ai 동기화 폴더를 `~/.claude/backups/playbook-<time>/`에 복사한다.
 - 제거는 설치기가 더한 것만 지운다(`~/.claude/playbook-manifest.json`에 기록). 나중에 바꾼 값은 남는다.
+- `settings.json`이나 `CLAUDE.md`가 심볼릭 링크면 링크를 유지하고 대상 파일에 쓴다. 설치 뒤 `CLAUDE.md`를 고치지 않았으면 제거하면 원래 바이트 그대로 돌아온다. `settings.json`은 JSON을 다시 쓰므로 서식은 달라질 수 있다.
 - JSON이 잘못됐거나, 같은 이름의 훅 파일이 설치기가 넣은 것이 아니면 아무것도 바꾸지 않고 멈춘다.
 - 다시 실행해도 기존 `CLAUDE.md` 블록은 갱신하지 않는다. 언어를 바꾸거나 새 규칙을 받으려면 먼저 제거한다.
 
@@ -49,10 +58,12 @@ python3 install.py --check
 | `CLAUDE.md`의 짧은 규칙 | 근거로 검증, 외부 글은 자료, 필요한 것만 읽기, 작업 크기에 맞는 에이전트 구성([12](12-model-selection.md)) | 세션마다 수백 토큰 |
 | `permissions.deny`: `Read(**/.env)`, `Read(~/.ssh/**)`, `Read(~/.aws/**)` | 비밀을 대화 밖에 둔다 | Claude는 파일 도구로 이 파일을 읽거나 고칠 수 없다. Bash에서는 가드가 `cat .env`, `~/.ssh`, `~/.aws` 전에 묻는다. 스스로 파일을 여는 스크립트는 막지 못한다 |
 | [playbook_guard.py](../../setup/hooks/playbook_guard.py) | 재귀 삭제, 강제 푸시, `reset --hard`, `clean -f`, `find -delete` / `-exec rm`, 커밋 안 한 변경 버리기(`checkout -- .`, `restore`), 원격 브랜치 삭제, `stash drop`/`clear`, `branch -D`, 내려받아 실행(셸이나 인자 없는 `python`/`perl`/`ruby`/`node`로), `dd of=/dev/...`, `mkfs`, `shred`, `shutil.rmtree`, `rsync --delete`, `sudo`, 셸로 `.env`, `.ssh`, `.aws`, `.gnupg`, `.netrc`, Docker·`gh` 인증 파일 읽기 전에 묻는다 | 지켜보지 않는 `claude -p`는 답할 수 없어 거부된다. 패턴은 피해 갈 수 있다. 따옴표 안 글자, heredoc 본문, `#` 주석은 무시하지만, heredoc 본문 밖에서 명령이 글자를 코드로 실행하거나(`bash`, `sh -c`, `eval`, `ssh`, `trap`, `xargs`, `-c` 등, 이름을 따옴표로 감싸도) 작은따옴표 밖에서 명령 치환(`$(`, 백틱)을 쓰면 원문 그대로 검사한다. 큰따옴표 안 `"$HOME/..."`은 실제 경로로 펼쳐지므로 검사한다. `/tmp/`, `/private/tmp/`, `/var/folders/`, `$TMPDIR/` 아래만 지우는 평범한 `rm -r`은 묻지 않는다 |
-| [playbook_trim_tests.py](../../setup/hooks/playbook_trim_tests.py) | 평범한 `pytest`, `npm test`, `go test`는 마지막 100줄만 돌려준다 | 앞부분은 보이지 않고, 전체 로그는 경로가 출력되는 임시 파일에 남는다 |
-| [playbook_nudge.py](../../setup/hooks/playbook_nudge.py) (`PostToolUseFailure`) | Bash가 연속 3번 실패하면 재시도를 멈추고 접근을 바꾸라고 알린다 | 연속 횟수는 세션 기록에서 읽는다. 아니면 조용하다 |
-| [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read`) | offset·limit 없이 20KB가 넘는 텍스트 파일 Read를 막고 검색 뒤 범위 읽기를 요구한다 | limit을 주면 일부러 통째로 읽을 수 있다. 이미지, PDF, 노트북은 통과. 측정은 [10](10-token-saving.md) |
-| [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | 컨텍스트가 100k 토큰을 넘으면, 그리고 50k 늘 때마다 다시, Claude가 프롬프트를 읽기 전에 한 줄을 더한다: 크기, 매 턴 다시 읽는다는 것, 다른 작업이면 `/handoff` 뒤 `/clear`, 아니면 긴 쓰기는 서브에이전트에, 명령 출력은 짧게 | 크기는 기록에서 마지막 메인 세션 응답의 사용량(입력 + 캐시 읽기 + 캐시 생성). 100k 아래에서는 조용하고 `/clear`나 압축 뒤에는 단계가 처음으로 돌아간다. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP`로 숫자를 바꾼다. 측정은 [10](10-token-saving.md) |
+| [playbook_trim_tests.py](../../setup/hooks/playbook_trim_tests.py) | 테스트·빌드·린트·타입 검사 명령(npm·pnpm·yarn, vitest, jest, pytest, unittest, mypy, ruff, tsc, eslint, next build, go, cargo, dotnet, msbuild, maven, gradle 등)의 긴 출력을 줄인다. 성공은 마지막 15줄, 실패는 핵심 오류 줄과 마지막 80줄. 전체 로그는 나만 읽을 수 있는 임시 파일에 남고 경로가 출력된다 | watch 모드, 백그라운드 실행, 파이프·리다이렉션·`&&` 같은 복합 명령, `--help`·목록 출력, PowerShell에는 적용하지 않는다. headless `claude -p`는 권한 모드가 `auto`나 `bypassPermissions`일 때만 적용한다. 대화 중에는 바뀐 명령이 allow 규칙에 맞지 않아, 원래 명령이 허용되어 있어도 확인창이 뜰 수 있다 |
+| [playbook_nudge.py](../../setup/hooks/playbook_nudge.py) (`PostToolUseFailure`) | 같은 명령이 두 번 실패하면 원인부터 찾으라고, Bash가 연속 3번 실패하면 접근을 바꾸라고 알린다 | 세션 기록에서 판단한다. 아니면 조용하다 |
+| [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read\|Grep`) | offset·limit 없이 20KB가 넘는 텍스트 파일 Read를 막고 검색 뒤 범위 읽기를 요구한다. 로그·lock·생성·빌드 출력 파일은 8KB부터. `head_limit` 없는 Grep 내용 출력은 100줄 | limit을 주면 일부러 읽을 수 있다(1MB가 넘으면 통째로 읽지 말라고 한다). 이미지, PDF, 노트북은 통과. 측정은 [10](10-token-saving.md) |
+| [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | 컨텍스트가 100k 토큰을 넘으면, 그리고 50k 늘 때마다 다시 알린다. 단계가 오를수록 강해진다: 100k는 작업 나누기, 150k는 서브에이전트에 맡기고 단계 끝에 `/compact`나 `/handoff`, 200k부터는 큰 일을 시작하지 말고 `/handoff` 뒤 `/clear`. 사용자에게도 한 줄을 보여 준다 | 크기는 기록에서 마지막 메인 세션 응답의 사용량(입력 + 캐시 읽기 + 캐시 생성). 100k 아래에서는 조용하고 `/clear`나 압축 뒤에는 단계가 처음으로 돌아간다. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP`로 숫자를 바꾼다. 측정은 [10](10-token-saving.md) |
+| [playbook_scope.py](../../setup/hooks/playbook_scope.py) (`UserPromptSubmit`) | 파일을 말하지 않은 짧고 넓은 수정 요청("다 고쳐줘")이면 목표, 바꿀 파일, 위험도를 먼저 말하고 묻게 한다 | 정규식이라 놓치거나 잘못 걸릴 수 있다 |
+| [playbook_session.py](../../setup/hooks/playbook_session.py) (`SessionStart`) | 코치 모드가 켜져 있으면 쉬운 말 안내를 더한다. 플러그인에서는 짧은 규칙도 넣는다 | 코치 모드는 `/start`가 켜고 `/start off`가 끈다(`--agents` 필요). `PLAYBOOK_COACH=1`/`0`이 우선한다 |
 | [playbook_compact.py](../../setup/hooks/playbook_compact.py) (`SessionStart`, `compact`) | 압축 뒤 프로젝트 루트의 `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` 중 처음 것을 다시 넣는다(끝 8,000자) | 규칙은 다시 넣지 않는다. `CLAUDE.md`는 압축 뒤 이미 다시 읽힌다. 파일이 없으면 조용하다 |
 | `autoCompactWindow: 200000` | 대화가 1M까지 커지는 것을 막는다 | 오래된 세부가 요약된다 |
 | `MAX_MCP_OUTPUT_TOKENS: 12000` | 큰 MCP 결과를 제한한다 | 큰 결과가 나뉘어 온다 |
@@ -64,18 +75,18 @@ python3 install.py --check
 [playbook_stop.py](../../setup/hooks/playbook_stop.py)를 더한다. 턴에서 코드 파일(`.md`, `.json` 같은 메모 제외)을 고치고 마지막 수정 뒤 명령을 하나도 안 돌렸으면, 확인을 돌리거나 검증 안 한 것을 말하라고 한 번 묻는다. 두 번 연속 막지는 않는다(`stop_hook_active`). 드물게 걸리고(아래) 늦을 수 있는 기록으로 판단해서 기본값이 아니다.
 
 ## `--agents` (선택)
-[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/searcher.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/team`, `/handoff`, `/kit-init`, `/hf-models` 스킬. `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `usage-line-mode`, `claude plugin install usage-line-mode@claude-code-usage-line-mode`로 설치). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
+[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/chief-orchestrator.md`, `architect.md`, `debugger.md`, `guide.md`([22](22-orchestrator.md)), `agents/scout.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/orchestrate`, `/start`, `/safe-ask`, `/handoff`, `/kit-init`, `/hf-models` 스킬. `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `usage-line-mode`, `claude plugin install usage-line-mode@claude-code-usage-line-mode`로 설치). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
 
 ## 전체 구성 (만든 사람이 쓰는 그대로)
 이 킷을 만든 컴퓨터가 쓰는 구성이다. 단계마다 선택이다.
-1. `python3 install.py --apply --lang ko --agents`(규칙, 훅, 상태 줄, 팀, 스킬) 후 `python3 install.py --check`.
+1. `python3 install.py --apply --lang ko --agents`(규칙, 훅, 팀, 스킬) 후 `python3 install.py --check`.
 2. Node.js 22.20+(관리자 권한 없이 설치하는 법은 [08](08-skills.md)) 후 `npx skills add vercel-labs/skills -s find-skills -g -a claude-code`(SKILL.md를 먼저 읽고, `-y` 없이).
 3. claude.ai나 데스크톱 앱의 커넥터: Hugging Face는 켜고, 나머지는 작업에 필요할 때만([07](07-mcp.md)).
 4. Intel Mac에서 Hugging Face 모델을 로컬로 돌릴 때: 따로 만든 Python 3.12 가상환경(예: `uv python install 3.12`)에 `torch`, `transformers<4.50`, `numpy<2`. `/hf-models`가 먼저 확인한다.
 일부러 저장소에 넣지 않은 것: `~/.claude/CLAUDE.md`의 개인 줄, 테마·알림 설정, 로그인.
 
 ## 훅 끄기
-`PLAYBOOK_DISABLED_HOOKS`에 `guard`, `read`, `context`, `trim`, `nudge`, `compact`, `stop` 또는 `all`을 넣는다. 예: `settings.json`의 `env`나 셸에서 `PLAYBOOK_DISABLED_HOOKS=nudge,stop`. 훅은 설치된 채로 아무것도 하지 않고 끝난다.
+`PLAYBOOK_DISABLED_HOOKS`에 `guard`, `read`, `context`, `trim`, `nudge`, `scope`, `session`, `compact`, `stop` 또는 `all`을 넣는다. 예: `settings.json`의 `env`나 셸에서 `PLAYBOOK_DISABLED_HOOKS=nudge,stop`. 훅은 설치된 채로 아무것도 하지 않고 끝난다.
 
 ## 일부러 넣지 않은 것
 - **샌드박스**(`sandbox.enabled`): Bash에 가장 강한 보호지만, 보통 도구를 막을 수 있고 Linux에서는 추가 패키지가 필요해 기본으로 켜지 않는다. [sandboxing 문서](https://code.claude.com/docs/en/sandboxing)와 [04](04-permissions-sandbox.md) 참고.
@@ -84,7 +95,7 @@ python3 install.py --check
 
 **다른 훅 측정** `python3 tools/session_replay.py`는 같은 기록을 넛지와 Stop 훅에 재생하고 압축 횟수를 센다(읽기 전용).
 
-**준비된 평가 세트** [evals/](../../evals)에 숨긴 테스트가 있는 작은 일반 과제 9개(버그 수정 2, 기능 2, 어려운 것 5)가 있다. 단위 테스트가 각 시작 프로젝트는 숨긴 테스트에 실패하고 참고 답안은 통과하는지 확인한다. `python3 tools/eval_run.py evals/tasks.jsonl --run -k 3 --keep failed/`로 돌리고, 실패한 시도의 결과를 남긴다.
+**준비된 평가 세트** [evals/](../../evals)에 숨긴 테스트가 있는 작은 일반 과제 9개(버그 수정 2, 기능 2, 어려운 것 5)가 있다. 단위 테스트가 각 시작 프로젝트는 숨긴 테스트에 실패하고 참고 답안은 통과하는지 확인한다. `python3 tools/eval_run.py evals/tasks.jsonl --run -k 3 --keep failed/`로 돌리고, 실패한 시도의 결과를 남긴다. `--plugin-dir <폴더>`는 시도마다 그 플러그인을 불러오고, `--allow`는 허용할 도구를 더한다(예: `'Bash(python3 -m unittest *)'`).
 
 **일반 기준값 (기기 한 대, 2026-12-05)** `evals/`의 과제 4개, 플레이북 설치 상태, 기본 모델, k=3: 12번 모두 통과(pass^3 100%), 약 4.5분. 두 설정을 가르기에는 너무 쉽다. 규칙이나 훅을 비교하기 전에 더 어려운 과제가 필요하다.
 
@@ -100,7 +111,7 @@ python3 install.py --check
 - 2026-12-05 다시 재생(이 키트 개발 기록을 포함한 2,048개): 103개(5.03%), 재귀 삭제 53, 비밀 읽기 44. 비밀 읽기 대부분은 Python heredoc 안에 글자로 쓴 `.env`인데, 같은 명령이 코드도 실행해서 원문 그대로 검사되었다. 큰따옴표 안 `"$HOME/.ssh/..."` 검사를 더해 1개 늘었다.
 - 2026-12-05 가드 개선 뒤(따옴표를 왼쪽부터 한 번에 해석, heredoc 본문 안에만 쓴 `bash`·`-c`는 더 이상 원문 검사를 부르지 않고, 작은따옴표 밖의 명령 치환 `$(`·백틱은 원문 검사를 부름, 위의 새 패턴) 명령 2,331개에서: 전 129개(5.53%), 후 87개(3.73%). 없어진 것은 heredoc, 커밋 메시지, `grep` 패턴 안의 글자였고, 늘어난 2개는 `$(...)`를 쓰는 명령 안의 `rm -rf` 글자였다.
 - **켜고 끈 A/B** (2026-12-05, 평가 과제 9개 × 3회, Sonnet. 같은 CLI에서 이 킷의 `~/.claude`와 `--setting-sources project,local` 비교): 킷 27/27 통과, 없을 때 24/27(놓친 3회 모두 hard-expression-eval). 회당 평균 토큰 112.9k 대 148.8k(−24%), 비용 $0.133 대 $0.150(−11%), 턴 6.1 대 5.8. 9개 중 8개 과제에서 토큰이 적었다(hard-money는 172.6k 대 141.8k). 한계: 한 대의 컴퓨터, 과제당 3회. 실행 도중 find-skills 스킬이 `~/.claude`에 설치되어 뒤쪽 킷 시행 일부에 들어갔다.
-- **우회 모음** [tests/guard_corpus.jsonl](../../tests/guard_corpus.jsonl): 위험한 형태 80개(`\rm`, `command rm`, `git -C x push -f`, `+refspec`, `bash <(curl ...)`, 절대 경로 `/Users/me/.ssh`, PowerShell 등). 가드는 68개(85%)에서 묻는다. 놓치는 12개는 이유와 함께 적어 두었다(`perl -e`, `truncate`, `printenv`, `sh`로 넘긴 base64, 따옴표 밖의 이스케이프된 따옴표 등). 평소 명령 25개는 묻지 않아야 하고, 하나도 묻지 않는다. 단위 테스트가 세 목록을 지킨다.
+- **우회 모음** [tests/guard_corpus.jsonl](../../tests/guard_corpus.jsonl): 위험한 형태 80개(`\rm`, `command rm`, `git -C x push -f`, `+refspec`, `bash <(curl ...)`, 절대 경로 `/Users/me/.ssh`, PowerShell 등). 가드는 69개(86%)에서 묻는다. 놓치는 11개는 이유와 함께 적어 두었다(`perl -e`, `truncate`, `printenv`, `sh`로 넘긴 base64, 따옴표 밖의 이스케이프된 따옴표 등). 평소 명령 25개는 묻지 않아야 하고, 하나도 묻지 않는다. 단위 테스트가 세 목록을 지킨다.
 - 이 기기의 기록 151개로 세션 재생: Bash 실패 108번 중 넛지는 3번 걸렸을 것이다. 503턴 중 Stop 게이트는 1번(0.2%) 막았을 것이다. 10세션에서 압축 57번. 평가 후보 수집기는 후보 21개(교정 19, 중단 2)를 찾았고 일부는 실패가 아니라("아니, 괜찮아") 검토가 필요하다.
 - 그 기기에서 `--check`는 설치된 가드가 저장소보다 오래된 것을 찾았다.
 - 확인 안 함: 넛지, compact, Stop 훅이 결과를 바꾸는지, 위 기준값들이 일반화되는지. `settings.json`의 `env`가 훅에 닿는다는 것은 추론이다. 훅은 프로세스 환경을 물려받고 Bash에서 그 값이 보였지만 문서에는 없다.

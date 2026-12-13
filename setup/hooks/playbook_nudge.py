@@ -8,11 +8,17 @@ PLAYBOOK_DISABLED_HOOKS=nudge.
 """
 import json
 import os
+import re
 import sys
 
 LIMIT = 3
+# The form playbook_trim_tests.wrap() gives a command; its random key differs on every run.
+WRAPPED = re.compile(r'set -o pipefail; (.*) 2>&1 \| "[^"]*" "[^"]*playbook_trim_tests\.py" --collect \w+; .*')
 TEXT = ("Playbook: %d Bash calls in a row have failed. Stop retrying variations. "
         "Read the error, find the cause, and change approach, or ask the user.")
+
+SAME = ("Playbook: the same command failed twice. Do not run it again unchanged: find the cause first "
+        "(for a failing test, hand only the error output to the debugger agent).")
 
 
 def entries(path, size=400_000):
@@ -53,6 +59,25 @@ def streak(items, current=None):
     return count
 
 
+def unwrap(command):
+    found = WRAPPED.fullmatch(command or "")
+    return found.group(1) if found else command
+
+
+def repeated(items, command, current=None):
+    """True if this exact command already failed once since the last successful Bash call."""
+    used = {b.get("id"): (b.get("input") or {}).get("command") for b in blocks(items, "assistant")
+            if b.get("type") == "tool_use" and b.get("name") == "Bash"}
+    same = 0
+    for result in reversed([b for b in blocks(items, "user") if b.get("type") == "tool_result"]):
+        if result.get("tool_use_id") not in used or result.get("tool_use_id") == current:
+            continue
+        if result.get("is_error") is not True or "doesn't want to proceed" in str(result.get("content")):
+            break
+        same += unwrap(used[result["tool_use_id"]]) == unwrap(command)
+    return same == 1
+
+
 def main():
     if {"nudge", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
@@ -60,12 +85,16 @@ def main():
         data = json.loads(sys.stdin.buffer.read())
         if data.get("is_interrupt") or data.get("tool_name", "Bash") != "Bash":
             return 0
-        count = streak(entries(data["transcript_path"]), data.get("tool_use_id"))
+        items = entries(data["transcript_path"])
+        count = streak(items, data.get("tool_use_id"))
+        command = (data.get("tool_input") or {}).get("command")
+        again = bool(command) and repeated(items, command, data.get("tool_use_id"))
     except Exception:
         return 0
-    if count >= LIMIT and count % LIMIT == 0:
+    text = TEXT % count if count >= LIMIT and count % LIMIT == 0 else SAME if again else None
+    if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUseFailure",
-                                                 "additionalContext": TEXT % count}}))
+                                                 "additionalContext": text}}))
     return 0
 
 

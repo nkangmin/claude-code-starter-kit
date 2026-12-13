@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook: one line about context size as the session grows.
+"""UserPromptSubmit hook: short guidance about context size as the session grows.
 
 Everything in the main context is read again on every later turn, so a long session
 pays for old tool output and long edits over and over. Above FIRST tokens, and again
-at every STEP more, this adds one line before Claude reads the prompt: start a new
-task in a fresh session (/handoff, then /clear), or keep bulky writes in a subagent.
+at every STEP more, this adds one note before Claude reads the prompt. The advice gets
+firmer by tier: delegate and trim, then /compact or a handoff, then stop and hand off.
 The size comes from the last main-session reply's usage in the transcript.
 """
 import json
@@ -43,6 +43,27 @@ def context_tokens(lines):
     return size
 
 
+# (note for Claude, Korean line, English line); tiers are FIRST, FIRST+STEP, FIRST+2*STEP and up.
+TIERS = (
+    ("Split the work: give wide searches and bulky writes (docs, many files) to a subagent, read ranges, keep "
+     "command output short. If this prompt starts a different task, tell the user to run /handoff, then /clear.",
+     "다른 작업이면 /handoff 다음 /clear, 같은 작업이면 /compact 를 쓰세요.",
+     "New task: /handoff, then /clear. Same task: /compact."),
+    ("Delegate any further reading of more than a few files to a subagent. At the next finished step ask the user "
+     "to run /compact (same task) or /handoff, then /clear (new task).",
+     "지금 단계가 끝나면 같은 작업은 /compact, 새 작업은 /handoff 다음 /clear 를 하세요.",
+     "After this step: /compact for the same task, or /handoff then /clear for a new one."),
+    ("Do not start large work in this context. Finish the current step, then tell the user: what is done and what "
+     "is left (2 lines), run /handoff, then /clear, then say 'Read SESSION_NOTES.md and continue'.",
+     "너무 큽니다. 지금 /handoff 다음 /clear 를 하고 'SESSION_NOTES.md 읽고 계속해'라고 하세요.",
+     "Too large. Run /handoff now, then /clear, then say 'Read SESSION_NOTES.md and continue'."),
+)
+
+
+def tier(size):
+    return TIERS[max(0, min(len(TIERS) - 1, (size - FIRST) // STEP))]
+
+
 def note(size, reported):
     """(text or None, new reported level). Speaks once per level: FIRST, FIRST+STEP, ..."""
     if size < FIRST:
@@ -50,9 +71,16 @@ def note(size, reported):
     level = FIRST + (size - FIRST) // STEP * STEP
     if level <= reported:
         return None, reported
-    return ("Context is about %dk tokens and every turn rereads it. If this prompt starts a different task, "
-            "suggest /handoff and then /clear before starting. Otherwise give bulky writes (docs, many files) "
-            "to a subagent and keep command output short." % (size // 1000)), level
+    return ("Context is about %dk tokens and every turn rereads it. %s Say anything meant for the user in "
+            "their language." % (size // 1000, tier(size)[0])), level
+
+
+def user_message(size, prompt):
+    """One line shown to the user, in Korean when the prompt is Korean."""
+    k = size // 1000
+    if any("\uac00" <= c <= "\ud7a3" for c in prompt):
+        return "대화가 약 %dk 토큰입니다. %s" % (k, tier(size)[1])
+    return "This conversation is about %dk tokens. %s" % (k, tier(size)[2])
 
 
 def main():
@@ -79,7 +107,8 @@ def main():
     except Exception:
         return 0
     if text:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text},
+                          "systemMessage": user_message(size, str(data.get("prompt") or ""))}))
     return 0
 
 

@@ -24,7 +24,7 @@
 - Does not cover the Read, Edit, Write and WebFetch tools, hooks or MCP servers: deny rules still matter.
 - macOS uses Seatbelt; Linux and WSL2 need bubblewrap and socat. Native Windows runs unsandboxed unless `sandbox.failIfUnavailable` is true.
 
-**What this repository does** Installs a guard hook that asks before destructive or secret-reading commands ([11](11-hook-guard.md)); measured on 1,669 past commands it asked on 2.22% ([13](13-install.md)). It does not turn on the sandbox or change your mode, because both change how every session behaves and depend on your setup. The guard is a seatbelt against mistakes; the sandbox is the boundary.
+**What this repository does** Installs a guard hook that asks before destructive or secret-reading commands ([11](11-hook-guard.md)); measured on 1,669 past commands it asked on 2.22% ([13](13-install.md)). It does not turn on the sandbox or change your mode, because both change how every session behaves and depend on your setup. The guard is a seatbelt against mistakes; the sandbox is the boundary. The prompt says in English and Korean what is at risk and what to ask Claude if unsure. The test and build output trimming hook rewrites the command, so an interactive session can ask for permission even when the plain command is allowed ([13](13-install.md)).
 
 **Suggested setup** Daily work: `acceptEdits` plus the guard. Long unattended work on your machine: `auto` or the sandbox, with deny rules for secrets. CI: `-p` with `dontAsk` or `--permission-prompts none` and an explicit tool list ([19](19-unattended-runs.md)). Never `bypassPermissions` on a machine with your keys on it.
 

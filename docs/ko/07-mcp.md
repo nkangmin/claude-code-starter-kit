@@ -34,7 +34,7 @@ claude mcp add --scope project --transport stdio db -- npx -y @bytebase/dbhub
 | GitHub (공식 MCP) | `gh` 없이 이슈, PR, CI | `gh`가 있고 그걸로 충분할 때 |
 | Context7 | 최신 라이브러리 문서 | 외부 라이브러리를 쓰지 않을 때 |
 | Playwright | 브라우저 테스트 | 웹 UI가 없을 때 |
-| Hugging Face | 모델과 데이터셋, `/hf-models`가 씀([08](08-skills.md)) | Hugging Face를 쓰지 않을 때 |
+| Hugging Face | 모델·데이터셋·Space. 연결돼 있으면 `/hf-models`와 최고조율 에이전트가 먼저 씀([08](08-skills.md), [22](22-orchestrator.md)). 없으면 토큰 없이 공개 API | Hugging Face를 쓰지 않을 때 |
 | Sentry, Linear | 오류, 이슈 | 프로젝트가 쓰지 않을 때 |
 
 추천하지 않음: 쓰지 않는 커넥터. 하나마다 도구 설명이 컨텍스트에 더해진다(미뤄 둔 tool search가 이를 줄인다).

@@ -1,0 +1,204 @@
+"""Plugin structure, the new hooks and the /start scan."""
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+SETUP, TEMPLATE = ROOT / "setup", ROOT / "templates" / "basic" / ".claude"
+sys.dont_write_bytecode = True
+for folder in (ROOT, SETUP / "hooks", SETUP / "skills" / "start"):
+    sys.path.insert(0, str(folder))
+import install  # noqa: E402
+import playbook_context  # noqa: E402
+import playbook_nudge  # noqa: E402
+import playbook_read_guard  # noqa: E402
+import playbook_scope  # noqa: E402
+import playbook_trim_tests as trim  # noqa: E402
+import scan  # noqa: E402
+
+
+def run_hook(name, data, env=None):
+    return subprocess.run([sys.executable, str(SETUP / "hooks" / name)], input=json.dumps(data).encode(),
+                          capture_output=True, env=dict(os.environ, **(env or {})), check=True).stdout.decode("utf-8")
+
+
+def temp_dir(case):
+    folder = Path(tempfile.mkdtemp())
+    case.addCleanup(shutil.rmtree, folder)
+    return folder
+
+
+def frontmatter(path):
+    block = path.read_text(encoding="utf-8").split("---\n")[1]
+    return dict(line.split(": ", 1) for line in block.strip().splitlines())
+
+
+class Structure(unittest.TestCase):
+    def test_every_agent_and_skill_is_installed_and_synced(self):
+        for base in (SETUP, TEMPLATE):
+            found = {p.relative_to(base).as_posix() for folder in ("agents", "skills")
+                     for p in (base / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+            self.assertEqual(found, set(install.TEAM), base)
+
+    def test_agents_have_model_turn_limit_and_reply_limit(self):
+        for path in (SETUP / "agents").glob("*.md"):
+            meta = frontmatter(path)
+            self.assertEqual(meta["name"], path.stem)
+            self.assertIn(meta["model"], ("haiku", "sonnet", "opus"), path.name)
+            self.assertGreater(int(meta["maxTurns"]), 0, path.name)
+            self.assertRegex(path.read_text(encoding="utf-8"), r"(?i)at most \d+", path.name)
+
+    def test_read_only_agents_cannot_edit(self):
+        for name in ("scout", "architect", "debugger", "reviewer", "guide"):
+            self.assertNotRegex(frontmatter(SETUP / "agents" / (name + ".md"))["tools"], "Edit|Write", name)
+
+    def test_hooks_json_runs_on_any_python_name(self):
+        hooks = json.loads((SETUP / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        named = set()
+        for groups in hooks.values():
+            for group in groups:
+                for handler in group["hooks"]:
+                    self.assertEqual(handler["shell"], "bash")
+                    files = re.findall(r'python3? "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/(\w+\.py)"|py -3 "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/(\w+\.py)"',
+                                       handler["command"])
+                    self.assertEqual(len(files), 3, handler["command"])
+                    self.assertEqual(len({a or b for a, b in files}), 1)
+                    named.add(files[0][0])
+        self.assertTrue(all((SETUP / "hooks" / n).is_file() for n in named))
+        self.assertEqual(named, set(install.HOOKS) - {"playbook_stop.py"} | {"playbook_session.py"})
+
+    @unittest.skipIf(os.name == "nt", "needs a POSIX shell on PATH")
+    def test_plugin_command_falls_back_when_python3_is_missing(self):
+        folder = temp_dir(self)
+        (folder / "python3").write_text("#!/bin/sh\nexit 49\n")  # the Windows Store stub behaves like this
+        (folder / "python").write_text('#!/bin/sh\nexec "%s" "$@"\n' % sys.executable)
+        for name in ("python3", "python"):
+            (folder / name).chmod(0o755)
+        hooks = json.loads((SETUP / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        command = hooks["PreToolUse"][0]["hooks"][0]["command"]
+        out = subprocess.run(["bash", "-c", command], input='{"tool_input": {"command": "rm -rf src"}}',
+                             capture_output=True, text=True, encoding="utf-8", check=True,
+                             env=dict(os.environ, PATH="%s:%s" % (folder, os.environ["PATH"]),
+                                      CLAUDE_PLUGIN_ROOT=str(SETUP))).stdout
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_retired_files_are_removed_on_upgrade(self):
+        folder = temp_dir(self)
+        with mock.patch("sys.stdout", io.StringIO()):
+            install.main(["--claude-dir", str(folder), "--apply", "--agents"])
+            old, edited = folder / "agents" / "searcher.md", folder / "skills" / "team" / "SKILL.md"
+            old.write_text("old")
+            edited.parent.mkdir()
+            edited.write_text("mine now")
+            record = json.loads((folder / install.MANIFEST).read_text())
+            record["files"].update({"agents/searcher.md": install.digest(old), "skills/team/SKILL.md": "0"})
+            (folder / install.MANIFEST).write_text(json.dumps(record))
+            install.main(["--claude-dir", str(folder), "--apply"])
+        self.assertFalse(old.exists())
+        self.assertTrue(edited.exists())
+
+
+class Trim(unittest.TestCase):
+    def test_which_commands_are_wrapped(self):
+        for command in ("dotnet test", "cargo test --all", "npx vitest run", "jest src", "python3 -m unittest discover -s tests",
+                        "pytest -q", "go test ./...", "pnpm test", "./gradlew test", "cargo build", "npm run build"):
+            self.assertRegex(command, trim.PATTERN)
+            self.assertIsNotNone(trim.PATTERN.fullmatch(command), command)
+        for command in ("vitest --watch", "cargo test | head", "jest && rm x", "cargo publish", "echo pytest"):
+            out = run_hook("playbook_trim_tests.py", {"tool_input": {"command": command}})
+            self.assertEqual(out, "", command)
+
+    def filtered(self, lines):
+        out = io.BytesIO()
+        trim.filter_output(io.BytesIO("".join(l + "\n" for l in lines).encode()), out)
+        return out.getvalue().decode()
+
+    def test_short_output_is_untouched(self):
+        self.assertEqual(self.filtered(["a", "b"]), "a\nb\n")
+
+    def test_long_output_keeps_failures_tail_and_full_log(self):
+        text = self.filtered(["ok %d" % i for i in range(50)] + ["FAILED test_x - AssertionError"]
+                             + ["ok %d" % i for i in range(300)])
+        self.assertIn("FAILED test_x", text)
+        self.assertLess(len(text.splitlines()), 100)
+        path = Path(re.search(r"full output: (.*)\]", text).group(1))
+        self.addCleanup(path.unlink)
+        self.assertEqual(len(path.read_bytes().splitlines()), 351)
+
+    @unittest.skipIf(os.name == "nt", "needs a POSIX shell on PATH")
+    def test_wrapper_keeps_the_exit_code(self):
+        result = subprocess.run(["bash", "-c", trim.wrap('sh -c "echo boom; exit 3"')], capture_output=True)
+        self.assertEqual((result.returncode, result.stdout), (3, b"boom\n"))
+
+
+class Guards(unittest.TestCase):
+    def test_vague_requests(self):
+        for prompt in ("이거 다 고쳐줘", "리팩토링해줘", "코드 좀 정리해", "fix everything", "refactor the codebase",
+                       "clean up this", "make it better", "전부 알아서 수정해"):
+            self.assertTrue(playbook_scope.vague(prompt), prompt)
+        for prompt in ("src/app.py 리팩토링해줘", "fix the typo in the README title", "이 함수가 뭐 하는지 설명해줘",
+                       "/orchestrate refactor everything", "add a --by option to report", "x" * 300 + " fix everything"):
+            self.assertFalse(playbook_scope.vague(prompt), prompt)
+        out = run_hook("playbook_scope.py", {"prompt": "다 고쳐줘"})
+        self.assertIn("proceed", json.loads(out)["hookSpecificOutput"]["additionalContext"])
+
+    def test_grep_content_is_capped_and_explicit_limit_respected(self):
+        out = run_hook("playbook_read_guard.py", {"tool_name": "Grep", "tool_input": {"pattern": "x", "output_mode": "content"}})
+        updated = json.loads(out)["hookSpecificOutput"]["updatedInput"]
+        self.assertEqual((updated["pattern"], updated["head_limit"]), ("x", 100))
+        for tool_input in ({"pattern": "x"}, {"pattern": "x", "output_mode": "content", "head_limit": 0}):
+            self.assertEqual(run_hook("playbook_read_guard.py", {"tool_name": "Grep", "tool_input": tool_input}), "")
+
+    def test_logs_have_a_lower_read_limit(self):
+        folder = temp_dir(self)
+        for name, blocked in (("a.log", True), ("a.py", False)):
+            (folder / name).write_text("line\n" * 2500)
+            self.assertEqual(bool(playbook_read_guard.reason({"file_path": str(folder / name)})), blocked, name)
+
+    def test_same_command_failing_twice(self):
+        def call(i, command):
+            return [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash",
+                                                                    "input": {"command": command}}]}},
+                    {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i, "is_error": True}]}}]
+        self.assertTrue(playbook_nudge.repeated(call("1", "make"), "make"))
+        self.assertFalse(playbook_nudge.repeated(call("1", "ls x"), "make"))
+
+    def test_context_message_follows_the_prompt_language(self):
+        self.assertIn("토큰", playbook_context.user_message(120000, "계속해"))
+        self.assertIn("/handoff", playbook_context.user_message(120000, "go on"))
+
+    def test_session_rules_stay_silent_when_the_installer_added_them(self):
+        folder = temp_dir(self)
+        env = {"CLAUDE_CONFIG_DIR": str(folder), "PLAYBOOK_COACH": "0"}
+        text = run_hook("playbook_session.py", {}, env)
+        self.assertIn("L3", text)
+        self.assertNotIn("Coach mode", text)
+        self.assertIn("Coach mode", run_hook("playbook_session.py", {}, dict(env, PLAYBOOK_COACH="1")))
+        (folder / "CLAUDE.md").write_text("<!-- playbook:begin -->\n")
+        self.assertEqual(run_hook("playbook_session.py", {}, env), "")
+
+
+class Scan(unittest.TestCase):
+    def test_reports_stack_and_secret_risks_without_reading_secrets(self):
+        folder, home = temp_dir(self), temp_dir(self)
+        (folder / "package.json").write_text("{}")
+        (folder / ".env").write_text("TOKEN=do-not-print")
+        text = scan.scan(folder, home)
+        for expected in ("JavaScript", "CLAUDE.md: MISSING", "not a git", "no deny rule", ".gitignore"):
+            self.assertIn(expected, text)
+        self.assertNotIn("do-not-print", text)
+        (folder / ".claude").mkdir()
+        (folder / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Read(.env)"]}}))
+        self.assertNotIn("no deny rule", scan.scan(folder, home))
+
+
+if __name__ == "__main__":
+    unittest.main()

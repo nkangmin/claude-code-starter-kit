@@ -2,7 +2,17 @@
 
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
-## Unreleased
+## 2.0.0 (unreleased)
+- **Chief orchestrator:** L0-L3 sizing by uncertainty, coupling, blast radius and cost vs benefit; new agents `chief-orchestrator` (sonnet), `architect`, `debugger`, `guide`; `searcher` became `scout`; `/team` became `/orchestrate`. Opus only for `architect` or `reviewer` on high-risk work. Parallel implementers get owned files, a do-not-touch list and a verify command; replies use five fixed keys; escalations are recorded in PLAN.md or PROGRESS.md. All agents have a turn limit and a reply limit.
+- **Beginners:** `/start` (project and safety check), `/safe-ask`, a wider vague-request hook (a regex, it can miss), plain-language guard prompts. Coach mode now persists: `/start` turns it on, `/start off` turns it off, `PLAYBOOK_COACH=1` or `0` overrides.
+- **Hugging Face:** the chief orchestrator and `/orchestrate` route model, dataset and Space work by L0-L3; `/hf-models` extracts only the needed public API fields and checks more at higher levels; agents refuse unapproved weight downloads, `trust_remote_code=True` and plain `HF_TOKEN`; `/start` mentions both.
+- **Trim hook:** more runners (vitest, jest, unittest, cargo, dotnet, msbuild, maven, gradle and others); success keeps a short tail, failure keeps key lines, the tail and the path of a private log. Not applied to watch modes, background or compound commands, or headless `claude -p` outside `auto` and `bypassPermissions`. In interactive sessions the rewritten command can ask for permission even when the plain one is allowed.
+- **Tokens:** Grep content output is capped at 100 lines; lower read limit for logs, lock files and generated or build output, with a stronger message over 1 MB; context notes get firmer by tier; a nudge when the same command fails twice; `/handoff` overwrites and stays under 40 lines.
+- **Guard:** a heredoc fed to an interpreter is now checked.
+- **Installer:** also installs the session hook; symlinked `settings.json` and `CLAUDE.md` stay links; uninstall restores an otherwise unedited `CLAUDE.md` byte for byte.
+- **Plugin:** hooks try `python3`, `python`, `py -3` (Windows needs Git Bash); core rules are added at session start.
+- **Evals:** `tools/eval_run.py` takes `--plugin-dir` and `--allow`.
+- **Upgrading an install.py setup:** run `--uninstall`, then `--apply --agents`, so the new Grep matcher and rules take effect.
 - **Removed:** the `/document` and `/coding` commands (`setup/commands`, `templates/basic/.claude/commands`, and their `--agents` entries). They moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `usage-line-mode`, installed with `claude plugin install usage-line-mode@claude-code-usage-line-mode`).
 - **Removed:** the status line (`playbook_statusline.py`, `statusLine` setting), the `mods/` folder with the usage-line-mode plugin, and `install.py --mods`. The status line moved to https://github.com/nkangmin/claude-code-usage-line-mode.
 - **Removed:** the `/toolkit` skill (`pick.py`, `switch.py`, `lang.py`, `find.py`), `toolkit.json` and its seed, and the `/기본` command. Account plugins can only be switched in the app window, so `/document` and `/code` now only read your connectors, plugins and skills and list what to turn on and off (connectors are switched with approval). The usage-line-mode mod and `--mods` stay.

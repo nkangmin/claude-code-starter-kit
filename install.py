@@ -9,7 +9,7 @@
   python3 install.py --apply --stop-gate   also add the opt-in Stop hook (docs/en/13)
   python3 install.py --uninstall     remove what this installer added
   python3 install.py --check         report where the installed copy differs from this repo
-  python3 install.py --apply --agents  also add the task-sized team (agents) and /team, /handoff skills
+  python3 install.py --apply --agents  also add the task-sized team (agents) and /orchestrate, /start, ... skills
   --lang ko   Korean CLAUDE.md rules      --claude-dir DIR   default ~/.claude
 
 Existing values are never overwritten: only missing keys and list items are added.
@@ -27,24 +27,31 @@ SOURCE = Path(__file__).resolve().parent / "setup"
 BEGIN, END = "<!-- playbook:begin -->", "<!-- playbook:end -->"
 MANIFEST = "playbook-manifest.json"
 HOOKS = ["playbook_guard.py", "playbook_trim_tests.py",
-         "playbook_nudge.py", "playbook_compact.py", "playbook_stop.py", "playbook_read_guard.py", "playbook_context.py"]
+         "playbook_nudge.py", "playbook_compact.py", "playbook_stop.py", "playbook_read_guard.py", "playbook_context.py",
+         "playbook_scope.py", "playbook_session.py"]
 # (event, matcher on macOS/Linux, matcher on Windows, file); None = no matcher
 EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("PreToolUse", "Bash", "Bash", HOOKS[1]),
           ("PostToolUseFailure", "Bash", "Bash", HOOKS[2]),
           ("SessionStart", "compact", "compact", HOOKS[3]),
-          ("PreToolUse", "Read", "Read", HOOKS[5]),
-          ("UserPromptSubmit", None, None, HOOKS[6])]
+          ("PreToolUse", "Read|Grep", "Read|Grep", HOOKS[5]),
+          ("UserPromptSubmit", None, None, HOOKS[6]),
+          ("UserPromptSubmit", None, None, HOOKS[7]),
+          # adds coach mode; its rules stay silent because CLAUDE.md already has them
+          ("SessionStart", "startup|clear|compact", "startup|clear|compact", HOOKS[8])]
 STOP = ("Stop", None, None, HOOKS[4])
 # --agents: task-sized team and skills, copied from templates/basic/.claude (paths relative to ~/.claude)
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
-TEAM = ["agents/searcher.md", "agents/implementer.md", "agents/reviewer.md", "agents/web-reader.md",
-        "skills/team/SKILL.md", "skills/handoff/SKILL.md", "skills/kit-init/SKILL.md", "skills/hf-models/SKILL.md"]
+TEAM = (["agents/%s.md" % n for n in ("chief-orchestrator", "scout", "architect", "implementer", "debugger",
+                                       "reviewer", "web-reader", "guide")]
+        + ["skills/%s/SKILL.md" % n for n in ("orchestrate", "start", "safe-ask", "handoff", "kit-init", "hf-models")]
+        + ["skills/start/scan.py"])
+RETIRED = ["agents/searcher.md", "skills/team/SKILL.md"]  # replaced by scout and orchestrate
 
 
 def installed_path(root, key):
     """Manifest file keys: a bare hook name, or a path relative to ~/.claude. Other keys give None."""
-    if key in TEAM:
+    if key in TEAM or key in RETIRED:
         return root / key
     return root / "hooks" / key if key in HOOKS else None
 WINDOWS = os.name == "nt"
@@ -180,12 +187,38 @@ def load_json(path, default):
 
 
 def write(path, text):
+    path = Path(os.path.realpath(path))  # write through a symlink instead of replacing it
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
-    temp.write_text(text, encoding="utf-8")
+    temp.write_bytes(text.encode("utf-8"))  # keep line endings as given
     if path.exists():
         shutil.copymode(path, temp)
     os.replace(temp, path)
+
+
+def remove(path, empty):
+    """Delete a file we created; a symlink is the user's, so it stays with empty content."""
+    if path.is_symlink():
+        write(path, empty)
+    elif path.exists():
+        path.unlink()
+
+
+def without_rules(md, record):
+    """CLAUDE.md with our block (and the blank lines we put before it) taken out."""
+    for newline in ("\n", "\r\n"):
+        block = record["md"].replace("\n", newline)
+        if block not in md:
+            continue
+        chunk = record.get("md_sep", "").replace("\n", newline) + block
+        before, after = md.split(chunk if chunk in md else block, 1)
+        if "md_sep" not in record:  # manifest from an older version
+            rest = (before + after).strip()
+            return rest + newline if rest else ""
+        if before and after and not before.endswith("\n"):
+            before += newline
+        return before + after
+    return md
 
 
 def digest(path):
@@ -228,6 +261,7 @@ def check(root, settings, record, md):
     for handler in record["hooks"]:
         if isinstance(handler, dict) and not has_hook(settings, handler):
             problems.append("hook no longer in settings.json: %s" % handler["command"])
+    md = md.replace("\r\n", "\n")
     if not record["md"] or record["md"] not in md:
         problems.append("CLAUDE.md rules block is missing or was edited")
     elif not any(record["md"] == "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % lang)).read_text(encoding="utf-8"), END)
@@ -252,7 +286,7 @@ def main(argv=None):
     ap.add_argument("--lean", action="store_true")
     ap.add_argument("--stop-gate", action="store_true")
     ap.add_argument("--agents", action="store_true",
-                    help="also install the searcher/implementer/reviewer agents and /team, /handoff skills")
+                    help="also install the orchestrator team (agents) and the /orchestrate, /start, /safe-ask, /handoff skills")
     ap.add_argument("--lang", choices=["en", "ko"], default="en")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
@@ -261,7 +295,7 @@ def main(argv=None):
     settings_path, md_path, manifest_path = root / "settings.json", root / "CLAUDE.md", root / MANIFEST
     settings = load_json(settings_path, {})
     record = load_json(manifest_path, {"values": [], "items": [], "hooks": [], "files": {}, "md": None})
-    md = md_path.read_text(encoding="utf-8-sig") if md_path.exists() else ""
+    md = md_path.read_bytes().decode("utf-8") if md_path.exists() else ""
 
     if args.check:
         problems = check(root, settings, record, md) if manifest_path.exists() else ["not installed"]
@@ -276,13 +310,16 @@ def main(argv=None):
             return 0
         print("Backup: %s" % backup(root))
         unmerge(settings, record)
-        write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
-        if record["md"] and record["md"] in md:
-            rest = md.replace(record["md"], "").strip()
-            if rest:
-                write(md_path, rest + "\n")
+        if record.get("new_settings") and not settings:
+            remove(settings_path, "{}\n")
+        else:
+            write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
+        rest = without_rules(md, record) if record["md"] else md
+        if rest != md:
+            if rest or not record.get("new_md", True):
+                write(md_path, rest)
             else:
-                md_path.unlink()
+                remove(md_path, "")
         for name, sha in record["files"].items():
             path = installed_path(root, name)
             if path and path.exists() and digest(path) == sha:
@@ -293,11 +330,14 @@ def main(argv=None):
         print("Removed what the installer added. Values you changed afterwards were left alone.")
         return 0
 
+    if not manifest_path.exists():
+        record["new_settings"] = not settings_path.exists()
     changes = merge(settings, args.lean, root, record, args.stop_gate)
 
     copies = []
     files = [(name, SOURCE / "hooks" / name) for name in HOOKS]
-    files += [(key, TEAM_SOURCE / key) for key in TEAM if args.agents or key in record["files"]]
+    team = args.agents or any(key in record["files"] for key in TEAM + RETIRED)
+    files += [(key, TEAM_SOURCE / key) for key in TEAM if team]
     for name, source in files:
         target = installed_path(root, name)
         if target.exists() and digest(target) != digest(source) and digest(target) != record["files"].get(name):
@@ -307,10 +347,16 @@ def main(argv=None):
             changes.append("copy %s" % (name if "/" in name else "hooks/" + name))
 
 
+    retired = [name for name in RETIRED if name in record["files"]]
+    changes += ["remove replaced %s" % name for name in retired]
+
     block = "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % args.lang)).read_text(encoding="utf-8"), END)
     new_md = md
     if BEGIN not in md:
-        new_md = (md.rstrip() + "\n\n" if md.strip() else "") + block
+        sep = "" if not md or md.endswith(("\n\n", "\n\r\n")) else "\n" if md.endswith("\n") else "\n\n"
+        newline = "\r\n" if "\r\n" in md else "\n"
+        new_md = md + (sep + block).replace("\n", newline)
+        record["md_sep"], record["new_md"] = sep, not md_path.exists()
         record["md"] = block
         changes.append("append rules to CLAUDE.md (%s)" % args.lang)
 
@@ -333,6 +379,13 @@ def main(argv=None):
         target = installed_path(root, name)
         if target in copied or name in record["files"]:  # a matching file that was already there stays the user's
             record["files"][name] = digest(target)
+    for name in retired:
+        path = installed_path(root, name)
+        if path.exists() and digest(path) == record["files"][name]:  # an edited copy stays the user's
+            path.unlink()
+            if name.startswith("skills/") and not any(path.parent.iterdir()):
+                path.parent.rmdir()
+        del record["files"][name]
     write(manifest_path, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     if new_md != md:

@@ -11,43 +11,44 @@
 | 중간 | 여러 파일, 목표가 분명 | 메인 세션이 하고, 넓은 검색은 `haiku` 서브에이전트에 맡겨 파일 내용이 컨텍스트에 쌓이지 않게 한다. 판정은 테스트로, LLM 리뷰 없음 |
 | 어려움 | 목표가 모호, 설계 선택, 위험하거나 되돌릴 수 없음, 독립된 부분이 많음 | 계획부터([01](01-daily-workflow.md)), 그다음 아래 팀 |
 
-크기뿐 아니라 위험으로도 판단한다. 인증이나 돈에 관한 한 줄 변경은 어려운 일이다.
+크기는 파일 수가 아니라 불확실성, 결합도, 영향 범위, 비용 대비 효과로 판단한다(파일 수는 힌트일 뿐). 인증이나 돈에 관한 한 줄 변경은 어려운 일이다. L0~L3 단계는 [22](22-orchestrator.md).
 
 **2단계: 조율자 (메인 세션)**
 - 조율자는 계획하고, 일을 나누고, 결과를 읽고, 결정한다. 모델은 시작할 때 고른 것이다(`/model`, `claude --model`, 설정의 `model`). 작업 중 스스로 바꿀 수 없으니 시작할 때 고른다.
+- 키트의 `chief-orchestrator` 에이전트는 `sonnet`이다. `opus`는 위험이 큰 작업의 `architect`나 `reviewer`에만 쓴다([22](22-orchestrator.md)).
 - `opusplan`은 plan mode에서는 `opus`, 실행에서는 `sonnet`을 쓴다([model config](https://code.claude.com/docs/en/model-config)). 설계와 일상 수정이 섞인 일에 좋은 기본값이다.
 - 처음부터 끝까지 어려운 일은 `opus`. 요금제에 있다면 가장 어렵고 긴 일에 `fable`. 대부분의 일상 코딩은 `sonnet`(공식 비용 문서: Sonnet이 대부분의 코딩을 잘 처리하고, Opus는 아키텍처와 여러 단계 추론에 남겨 두라).
 
 **3단계: 어려운 작업 팀**
 | 역할 | 모델 | effort | 도구 | 이유 |
 |---|---|---|---|---|
-| 검색자 (파일 찾기, 로그 읽기, 요약) | `haiku` | `low` | Read, Grep, Glob | 싸게 읽고 요약만 돌려준다 |
+| `scout` (파일 찾기, 로그 읽기, 요약) | `haiku` | `low` | Read, Grep, Glob | 싸게 읽고 요약만 돌려준다 |
 | 구현자, 독립 부분마다 하나 | `sonnet` | `medium` | Read, Edit, Bash | 코드에 강하고 opus보다 싸다. 각자 다른 파일, 또는 각자 worktree([06](06-parallel-work.md)) |
 | 리뷰어 (새 컨텍스트, diff와 명세만) | `sonnet`. diff가 인증·돈·데이터 손실·동시성에 닿으면 `opus` | `high` | Read, Grep, Glob | 작성자의 추론을 보지 않았다([03](03-review-and-verification.md)). 비싼 모델은 놓치면 비싼 곳에만 |
 | "완료" 판정 | 모델 없음 | | 테스트, 타입 검사, CI | 말로 설득해 통과시킬 수 없다([16](16-code-veto.md)) |
 
-바로 쓰는 정의: [templates/basic/.claude/agents](../../templates/basic/.claude/agents). 같은 템플릿의 `/team`은 시작 전에 Claude가 작업 크기를 판단하고 이 구성을 제안하게 한다.
+바로 쓰는 정의: [templates/basic/.claude/agents](../../templates/basic/.claude/agents). 같은 템플릿의 `/orchestrate`은 시작 전에 Claude가 작업 크기를 판단하고 이 구성을 제안하게 한다.
 
 **자동으로 하게 하는 규칙** 설치기의 규칙에 한 줄이 있어, Claude가 모든 작업의 크기를 판단하고 위 팀을 꾸리게 한다([setup/CLAUDE.ko.md](../../setup/CLAUDE.ko.md)). 세션 모델이 너무 가벼우면 `/model opusplan`을 권한다.
 
-**품질은 지키며 덜 쓰기** 위 팀을 다음 규칙으로 돌린다([/team](../../templates/basic/.claude/skills/team/SKILL.md)과 에이전트 파일에 들어 있음):
+**품질은 지키며 덜 쓰기** 위 팀을 다음 규칙으로 돌린다([/orchestrate](../../templates/basic/.claude/skills/orchestrate/SKILL.md)과 에이전트 파일에 들어 있음):
 1. **얽힌 일은 한 컨텍스트에서.** 중간 작업과 파일을 공유하는 부분은 조율자가 직접 한다. 나누면 같은 파일을 여러 컨텍스트에서 다시 읽을 뿐이다.
 2. **모든 호출에 모델을 명시.** 싼 역할이 비싼 세션 모델을 물려받지 않게 한다.
 3. **기록 말고 지시.** 호출에는 목표, 맡은 파일, 테스트 명령, 제약, 그리고 붙여 넣은 내용 대신 경로만 담는다. superpowers는 4만 2천 자짜리 호출의 99%가 붙여 넣은 기록이었던 사례를 보고한다.
-4. **반환 약속.** `STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED`, 테스트 한 줄, 그리고 10줄 이내. diff는 답장이 아니라 파일에 있다.
+4. **반환 약속.** `STATUS`, `OWNED_FILES`, `FACTS/DIFF_SUMMARY`, `TEST_RESULT`, `OPEN_RISKS/NEXT` 다섯 키로, 10줄 이내. diff는 답장이 아니라 파일에 있다.
 5. **근거가 있을 때만 올리기.** 크기 표가 허용하는 가장 싼 모델로 시작하고, 테스트에 두 번 실패한 부분만 실패 출력과 함께 한 단계 위 모델로 올린다. opus도 실패하면 멈추고 묻는다.
 6. **위험에 맞춘 리뷰.** 중간: 테스트만. 어려움: 리뷰어는 diff와 명세만 받고, 기본은 sonnet, 인증·돈·데이터 손실·동시성일 때만 opus.
-7. **장부.** 어려운 작업은 `PROGRESS.md`(부분, 담당, 파일, 테스트, 상태)를 둔다. 프로젝트 루트에 `PLAN.md`가 없으면 compact 훅이 압축 뒤 다시 넣는다(처음 찾은 파일 하나만)([13](13-install.md)).
+7. **장부.** 어려운 작업은 `PLAN.md`(부분, 담당, 파일, 확인 명령, 상태)를 두고, 상향 이력과 남은 위험을 거기에, 계획이 없으면 `PROGRESS.md`에 적는다. compact 훅이 압축 뒤 `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` 중 처음 찾은 파일 하나를 다시 넣는다([13](13-install.md)).
 8. **재고 나서 배정.** `tools/eval_run.py --model <m> --out trials.jsonl`이 시도마다 통과 여부, 토큰, 비용, 턴을 기록하므로 내 과제로 배정 표를 확인할 수 있다(아래 결과).
 
 **인기 에이전트 가이드와의 차이** (2026년 12월에 읽음, [20](20-evidence.md))
 | | 이 키트 | superpowers | wshobson/agents, VoltAgent | ECC | Anthropic 리서치 시스템 |
 |---|---|---|---|---|---|
-| 모델을 고르는 기준 | 작업 크기와 위험, 규칙 한 줄 + `/team` | 작업 신호, 호출마다 명시 | 카탈로그에서 에이전트별 고정 | 설정 기본값(sonnet, 서브에이전트 haiku) | Opus 리더, Sonnet 작업자 |
-| 반환 형식 | 상태 + 10줄 | 상태 + 보고 파일 | 정하지 않음 | 정하지 않음 | 요약된 결과, 파일은 참조로 |
+| 모델을 고르는 기준 | 작업 크기와 위험, 규칙 한 줄 + `/orchestrate` | 작업 신호, 호출마다 명시 | 카탈로그에서 에이전트별 고정 | 설정 기본값(sonnet, 서브에이전트 haiku) | Opus 리더, Sonnet 작업자 |
+| 반환 형식 | 고정 키 5개, 10줄 이내 | 상태 + 보고 파일 | 정하지 않음 | 정하지 않음 | 요약된 결과, 파일은 참조로 |
 | 상향 | 테스트 2회 실패 뒤 한 단계 | 수정 4~5회차에 한 단계 | 없음 | 없음 | 없음 |
 | "완료" 판정 | 테스트. 리뷰어는 어려운 작업만 | LLM 리뷰 2번 + 테스트 | 정하지 않음 | TDD 관문, 훅 | 루브릭 있는 LLM 판정 |
-| 장치의 크기 | 규칙 2줄, 에이전트 4개, 스킬 3개 | 19KB 스킬 + 참고 파일 | 에이전트 199 / 161개 | 에이전트 72, 스킬 328 | 해당 없음 |
+| 장치의 크기 | 규칙 2줄, 에이전트 8개, 스킬 6개 | 19KB 스킬 + 참고 파일 | 에이전트 199 / 161개 | 에이전트 72, 스킬 328 | 해당 없음 |
 | 모델별 품질 대비 토큰 측정 | 있음, 저장소에 평가 세트 | 없음(작성자 관찰) | 없음(유료 성적표는 안 읽음) | 방법 없는 주장 | 내부 평가, 비공개 |
 
 **모델 정하기** ([sub-agents](https://code.claude.com/docs/en/sub-agents))
@@ -78,7 +79,7 @@
 **예시** 세션을 opus로 바꿔도 싸게 유지되는 검색자:
 ```markdown
 ---
-name: searcher
+name: scout
 description: Finds files and facts in the repository and returns a short summary with paths
 model: haiku
 effort: low

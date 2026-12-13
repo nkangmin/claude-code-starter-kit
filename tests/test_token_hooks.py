@@ -1,0 +1,186 @@
+"""Output trimming, read guard and context note: the behaviour added to save tokens."""
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HOOKS))
+import playbook_context  # noqa: E402
+import playbook_nudge as nudge  # noqa: E402
+import playbook_read_guard as guard  # noqa: E402
+import playbook_trim_tests as trim  # noqa: E402
+
+
+class Trim(unittest.TestCase):
+    def rewritten(self, command, mode="bypassPermissions", cwd=None, entry="cli", **extra):
+        data = {"permission_mode": mode, "cwd": cwd, "tool_input": dict(extra, command=command)}
+        out = subprocess.run([sys.executable, str(HOOKS / "playbook_trim_tests.py")],
+                             input=json.dumps(data).encode(), env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT=entry),
+                             capture_output=True, check=True).stdout
+        return json.loads(out)["hookSpecificOutput"]["updatedInput"]["command"] if out else None
+
+    def test_new_runners_are_wrapped(self):
+        for command in ("msbuild App.sln", "MSBuild.exe a.csproj", "dotnet publish -c Release", "ruff check .",
+                        "mypy src", "tsc --noEmit", "eslint .", "next build", "npx tsc -p .", "poetry run pytest -q",
+                        "uv run mypy .", "uv run python -m pytest", "python3 -m mypy a", "python3 -m ruff check ."):
+            self.assertIsNotNone(self.rewritten(command), command)
+
+    def test_watch_help_and_compound_commands_are_left_alone(self):
+        for command in ("tsc -w", "tsc -p . --watch", "vitest -w", "jest --watchAll", "eslint . | head",
+                        "mypy . && echo ok", "ruff format .", "eslint --help", "pytest --collect-only", "npx prettier ."):
+            self.assertIsNone(self.rewritten(command), command)
+
+    def test_headless_is_left_alone_where_it_would_need_a_new_permission(self):
+        for mode in ("default", "acceptEdits", "plan", "dontAsk"):
+            self.assertIsNone(self.rewritten("npm test", mode=mode, entry="sdk-cli"), mode)
+            for entry in ("cli", "claude-desktop"):  # a person can answer
+                self.assertIsNotNone(self.rewritten("npm test", mode=mode, entry=entry), (mode, entry))
+        for mode in ("auto", "bypassPermissions"):
+            self.assertIsNotNone(self.rewritten("npm test", mode=mode, entry="sdk-cli"), mode)
+
+    def test_background_and_watching_scripts_are_left_alone(self):
+        self.assertIsNone(self.rewritten("pytest", run_in_background=True))
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        for script, wraps in (("jest --watch", False), ("vitest", False), ("react-scripts test", False),
+                              ("vitest run", True), ("jest --watchAll=false", True), ("jest", True)):
+            (folder / "package.json").write_text(json.dumps({"scripts": {"test": script}}))
+            for command in ("npm test", "pnpm test", "yarn test"):
+                self.assertEqual(bool(self.rewritten(command, cwd=str(folder))), wraps, (command, script))
+
+    def test_log_is_closed_before_it_is_removed(self):
+        path = Path(trim.log_path("closedfirst"))
+        path.write_bytes(b"short\n")
+        opened, closed = [], []
+
+        def tracking(*args, **kwargs):
+            opened.append(open(*args, **kwargs))
+            return opened[-1]
+
+        with mock.patch.object(trim, "open", tracking, create=True), \
+                mock.patch.object(trim.sys, "stdout", mock.Mock(buffer=io.BytesIO())), \
+                mock.patch.object(trim.os, "remove", lambda p: (closed.append(opened[0].closed), os.unlink(p))):
+            self.assertEqual(trim.report(0, "closedfirst"), 0)
+        self.assertEqual((closed, path.exists()), ([True], False))
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_killed_run_has_said_where_its_output_is(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        collector = subprocess.Popen([sys.executable, str(HOOKS / "playbook_trim_tests.py"), "--collect", "cut"],
+                                     stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     env=dict(os.environ, TMPDIR=str(folder)))
+        with collector:
+            said = collector.stderr.readline().decode()
+            log = Path(re.search(r"so far is in (.*)\]", said).group(1))
+            collector.stdin.write(b"partial\n")
+            collector.stdin.flush()
+            deadline = time.time() + 5
+            while log.read_bytes() != b"partial\n" and time.time() < deadline:
+                time.sleep(0.02)
+            collector.kill()
+        self.assertEqual(log.read_bytes(), b"partial\n")
+
+    def test_same_command_is_recognised_after_the_rewrite(self):
+        first, second = trim.wrap("pytest -q"), trim.wrap("pytest -q")
+        self.assertNotEqual(first, second)  # each run keeps its own log
+        items = [{"type": "assistant", "message": {"content": [
+                     {"type": "tool_use", "id": "1", "name": "Bash", "input": {"command": first}}]}},
+                 {"type": "user", "message": {"content": [
+                     {"type": "tool_result", "tool_use_id": "1", "is_error": True, "content": "x"}]}}]
+        self.assertTrue(nudge.repeated(items, second, "2"))
+        self.assertTrue(nudge.repeated(items, "pytest -q", "2"))
+        self.assertFalse(nudge.repeated(items, trim.wrap("pytest -x"), "2"))
+
+    def filtered(self, lines, status):
+        out = io.BytesIO()
+        trim.filter_output(io.BytesIO("".join(l + "\n" for l in lines).encode()), out, status)
+        text = out.getvalue().decode()
+        found = re.search(r"full output: (.*)\]", text)
+        if found:
+            self.addCleanup(os.unlink, found.group(1))
+        return text
+
+    def test_success_is_a_short_tail(self):
+        text = self.filtered(["error: expected in a test %d" % i for i in range(300)] + ["300 passed"], 0)
+        self.assertLessEqual(len(text.splitlines()), 16)
+        self.assertIn("300 passed", text)
+        self.assertIn("full output:", text)
+
+    def test_failure_keeps_error_lines_and_their_explanation(self):
+        lines = ["error[E0308]: mismatched types", "  --> src/main.rs:2:5", "   |", "2  |     x",
+                 "a.cs(3,5): error CS0103: no name", "src/a.ts:4:1 - problem",
+                 "Traceback (most recent call last):", '  File "a.py", line 1, in <module>', "    boom()",
+                 "KeyError: 'k'", "/repo/b.js", "  3:5  error  Unexpected var  no-var"]
+        noise = ["ok"] * 120
+        text = self.filtered(noise + [x for line in lines for x in (line,)] + noise, 1)
+        for line in lines:
+            self.assertIn(line, text)
+
+    def test_log_is_private_and_exit_code_survives(self):
+        for shell in filter(shutil.which, ("bash", "zsh")) if os.name != "nt" else ():
+            for code in (0, 3):
+                script = "import sys\nfor i in range(300): print(i)\nsys.exit(%d)" % code
+                folder = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, folder)
+                (folder / "s.py").write_text(script)
+                result = subprocess.run([shell, "-c", trim.wrap('"%s" s.py' % sys.executable)], cwd=folder,
+                                        capture_output=True, env=dict(os.environ, TMPDIR=str(folder)))
+                self.assertEqual(result.returncode, code, (shell, result.stderr))
+                lines = result.stdout.decode().splitlines()
+                self.assertEqual(len(lines), 16 if code == 0 else 81, shell)
+                log = next(folder.glob("playbook-*.log"))
+                self.assertEqual((log.stat().st_mode & 0o777, len(log.read_bytes().splitlines())), (0o600, 300))
+
+    def test_bytes_that_are_not_utf8_pass_through(self):
+        out = io.BytesIO()
+        trim.filter_output(io.BytesIO("한글 오류".encode("cp949") + b"\n"), out, 1)
+        self.assertEqual(out.getvalue(), "한글 오류".encode("cp949") + b"\n")
+
+
+class ReadGuard(unittest.TestCase):
+    def test_generated_files_and_output_folders(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        cases = {"a.min.mjs": True, "api.generated.ts": True, "x.js.map": True, "yarn.lock": True,
+                 "app.log.1": True, "dist/a.js": True, "node_modules/p/i.js": True, "build/a.js": True,
+                 "src/a.js": False, "builder.py": False}
+        for name, blocked in cases.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("line\n" * 2500)
+            self.assertEqual(bool(guard.reason({"file_path": str(path)}, str(root))), blocked, name)
+            for extra in ({"limit": 5}, {"offset": 2}, {"allow_large": True}):
+                self.assertIsNone(guard.reason(dict(extra, file_path=str(path)), str(root)))
+        self.assertFalse(guard.is_noisy("/home/build/repo/a.py", "/home/build/repo"))
+
+    def test_very_large_file_is_not_offered_whole(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / "big.py").write_text("x = 1\n" * 200000)
+        self.assertIn("very large", guard.reason({"file_path": str(root / "big.py"), "allow_large": False}))
+
+
+class Context(unittest.TestCase):
+    def test_advice_gets_firmer_by_tier(self):
+        first, step = playbook_context.FIRST, playbook_context.STEP
+        notes = [playbook_context.note(first + i * step, 0)[0] for i in range(3)]
+        self.assertEqual(len(set(t.split("rereads it.")[1] for t in notes)), 3)
+        for text in notes:
+            self.assertIn("/handoff", text)
+        for prompt in ("계속", "go"):
+            self.assertEqual(len({playbook_context.user_message(first + i * step, prompt)[-30:] for i in range(3)}), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

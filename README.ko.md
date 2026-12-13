@@ -4,17 +4,18 @@
 
 [Claude Code](https://code.claude.com/docs/en/overview)를 위한 검증된 설정과 짧은 실전 가이드. 작업 규칙, 위험한 명령 가드, 토큰 절약, 템플릿, 평가 세트. Python 표준 라이브러리만 쓰고 Node, 데몬, 외부 서비스가 필요 없다.
 
-**대상** 이미 Claude Code를 쓰고 있고, 헛걸음과 토큰을 줄이고 실제로 지켜지는 안전장치를 원하는 사람.
+**대상** 처음 쓰는 사람은 설치 직후부터 안전하게(`/start`, 모호한 요청 확인, 위험 명령 설명), 익숙한 사람은 토큰을 아끼며 멀티에이전트를 굴린다. [초보자 5분 시작](docs/ko/21-beginner-start.md) · [최고조율 에이전트](docs/ko/22-orchestrator.md)
 
 **30초 요약**
-- 명령 하나로 `~/.claude`에 짧은 작업 규칙 10줄, Bash 가드, 테스트 출력 자르기, 몇 가지 훅을 더한다. 미리보기, `--check`, 깔끔한 되돌리기가 있다([13](docs/ko/13-install.md)).
-- 짧은 문서 20개: 하루 작업 흐름, CLAUDE.md, 리뷰, 권한, 세션, 병렬 작업, MCP, 모델과 에이전트 구성, 토큰, 그리고 프롬프트가 아닌 코드가 한도를 강제하는 에이전트 파이프라인 패턴.
-- 켜고 끈 비교(코딩 과제 9개 × 3회, Sonnet, 숨은 테스트): 킷이 있으면 27/27 통과, 없으면 24/27. 회당 토큰 24%, 비용 11% 적다([13](docs/ko/13-install.md#확인한-것과-안-한-것)).
+- 명령 하나로 `~/.claude`에 짧은 작업 규칙 12줄, Bash 가드, 테스트 출력 자르기, 몇 가지 훅을 더한다. 미리보기, `--check`, 깔끔한 되돌리기가 있다([13](docs/ko/13-install.md)).
+- Hugging Face 작업은 크기에 맞춰 처리한다: 코드 전에 라이선스·`gated`·다운로드 크기를 확인하고, 가중치 받기와 `trust_remote_code`는 OK를 기다린다([22](docs/ko/22-orchestrator.md)).
+- 짧은 문서 22개: 하루 작업 흐름, CLAUDE.md, 리뷰, 권한, 세션, 병렬 작업, MCP, 모델과 에이전트 구성, 토큰, 그리고 프롬프트가 아닌 코드가 한도를 강제하는 에이전트 파이프라인 패턴.
+- 켜고 끈 비교(1.x 버전, 코딩 과제 9개 × 3회, Sonnet, 숨은 테스트): 킷이 있으면 27/27 통과, 없으면 24/27. 회당 토큰 24%, 비용 11% 적다([13](docs/ko/13-install.md#확인한-것과-안-한-것)). 2.0.0(12과제 × 3회)은 36/36 대 34/36 통과, 토큰 5%·비용 3% 더 듦([평가](evals/README.md)).
 - 숫자는 측정한 곳에만, 방법과 함께 적는다([20](docs/ko/20-evidence.md)). 테스트, 문서 검사, 설치·제거가 macOS, Windows, Linux CI에서 돈다.
 
 ```mermaid
 flowchart LR
-    A[install.py] -->|규칙, deny 규칙, 훅, 상태 표시줄| B["~/.claude"]
+    A[install.py] -->|규칙, deny 규칙, 훅| B["~/.claude"]
     P[플러그인] -->|훅, 에이전트, 스킬| B
     T[templates/] -->|프로젝트에 복사| C[내 프로젝트]
     B --> S[모든 Claude Code 세션]
@@ -49,7 +50,7 @@ python3 install.py --uninstall
 ```
 설치 전에 [무엇이 바뀌는지](docs/ko/13-install.md) 읽는다.
 
-**훅, 에이전트, 스킬을 플러그인으로** (macOS와 Linux. `install.py`와 같이 쓰지 않는다):
+**플러그인으로 설치** (macOS, Linux, Git Bash가 있는 Windows. `install.py`와 같이 쓰지 않는다). 훅, 핵심 규칙, 에이전트, 스킬이 들어온다:
 ```text
 /plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
 ```
@@ -61,7 +62,7 @@ python3 install.py --uninstall
 ```text
   - add permissions.deny: Read(**/.env)
   - add PreToolUse hook (Bash): python3 "$HOME/.claude/hooks/playbook_guard.py"
-  - copy agents/searcher.md
+  - copy agents/scout.md
   - copy skills/kit-init/SKILL.md
   - append rules to CLAUDE.md (ko)
 Dry run: nothing was written. Add --apply to install.
@@ -76,10 +77,10 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | 폴더 | 내용 |
 |---|---|
 | [setup/](setup) | `install.py`가 `~/.claude`에 넣는 것: 규칙(`CLAUDE.en.md`, `CLAUDE.ko.md`)과 [훅](setup/hooks). 플러그인 루트이기도 하다(에이전트·스킬은 templates/basic의 복사본, 테스트가 같은지 확인) |
-| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 검색자·구현자·리뷰어·웹 읽기 에이전트(haiku/sonnet, 위험한 리뷰엔 opus), `/team`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기) 스킬 |
+| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 최고조율·탐색·설계·구현·디버깅·리뷰·웹 읽기·안내 에이전트([22](docs/ko/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기) 스킬 |
 | [templates/agent-pipeline](templates/agent-pipeline) | 멀티에이전트 파이프라인: 역할 에이전트, 코드 거부권, JSON 인계, 무인 실행 |
 | [tools/](tools) | 측정과 확인: 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 문서 검사 |
-| [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개) |
+| [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개)와 온보딩·L1·L3 [시나리오](evals/README.md) 3개 |
 | [docs/ko](docs/ko), [docs/en](docs/en) | 가이드, 한국어와 영어 |
 | [tests/](tests) | 위 전부의 단위 테스트 |
 
@@ -133,6 +134,8 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | # | |
 |---|---|
 | 20 | [이 설정의 근거](docs/ko/20-evidence.md) |
+| 21 | [초보자 5분 시작](docs/ko/21-beginner-start.md) |
+| 22 | [최고조율 에이전트](docs/ko/22-orchestrator.md) |
 
 **읽는 순서** Claude Code가 처음이면 01, 02, 03, 04, 12, 13, 10. 에이전트를 만들면 14~19. 주장이 의심되면 20.
 

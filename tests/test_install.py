@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+os.environ.pop("CLAUDE_CODE_ENTRYPOINT", None)  # the trim hook behaves differently under `claude -p`
 ROOT = Path(__file__).resolve().parent.parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
@@ -94,7 +95,7 @@ class Installer(unittest.TestCase):
             run(self.dir, "--apply")
             settings = read(self.dir / "settings.json")
             groups = settings["hooks"]["PreToolUse"][1:]
-            self.assertEqual([g["matcher"] for g in groups], ["Bash|PowerShell", "Bash", "Read"])
+            self.assertEqual([g["matcher"] for g in groups], ["Bash|PowerShell", "Bash", "Read|Grep"])
             for group in groups:
                 handler = group["hooks"][0]
                 self.assertEqual(handler["command"], Path(sys.executable).as_posix())
@@ -134,6 +135,56 @@ class Installer(unittest.TestCase):
         self.assertEqual(read(self.dir / "settings.json"), self.original)
 
 
+class RoundTrip(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name) / "claude"
+        self.dir.mkdir()
+        self.outside = Path(temp.name) / "dotfiles"
+        self.outside.mkdir()
+
+    @unittest.skipIf(os.name == "nt", "symlinks need privileges on Windows")
+    def test_symlinks_survive_apply_and_uninstall(self):
+        for name, text in (("settings.json", "{}"), ("CLAUDE.md", "")):
+            (self.outside / name).write_text(text)
+            (self.dir / name).symlink_to(self.outside / name)
+        run(self.dir, "--apply")
+        for name in ("settings.json", "CLAUDE.md"):
+            self.assertTrue((self.dir / name).is_symlink(), name)
+        self.assertIn(install.BEGIN, (self.outside / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertIn("hooks", read(self.outside / "settings.json"))
+        run(self.dir, "--uninstall")
+        for name in ("settings.json", "CLAUDE.md"):
+            self.assertTrue((self.dir / name).is_symlink(), name)
+        self.assertEqual((self.outside / "CLAUDE.md").read_bytes(), b"")
+        self.assertEqual(read(self.outside / "settings.json"), {})
+
+    def test_missing_files_stay_missing(self):
+        run(self.dir, "--apply")
+        run(self.dir, "--apply")
+        run(self.dir, "--uninstall")
+        self.assertFalse((self.dir / "settings.json").exists())
+        self.assertFalse((self.dir / "CLAUDE.md").exists())
+
+    def test_claude_md_comes_back_byte_identical(self):
+        for original in (b"", b"    indented\n", b"no newline", b"two\n\n\n\n", b"  \n", b"a\r\nb\r\n",
+                         b"\xef\xbb\xbfbom\n"):
+            (self.dir / "CLAUDE.md").write_bytes(original)
+            run(self.dir, "--apply")
+            self.assertEqual(run(self.dir, "--check"), 0, original)
+            run(self.dir, "--uninstall")
+            self.assertEqual((self.dir / "CLAUDE.md").read_bytes(), original)
+
+    def test_text_added_after_the_block_stays_on_its_own_line(self):
+        (self.dir / "CLAUDE.md").write_bytes(b"mine")
+        run(self.dir, "--apply")
+        with (self.dir / "CLAUDE.md").open("ab") as handle:
+            handle.write(b"later\n")
+        run(self.dir, "--uninstall")
+        self.assertEqual((self.dir / "CLAUDE.md").read_bytes(), b"mine\nlater\n")
+
+
 class Team(unittest.TestCase):
     def test_agents_install_check_and_uninstall(self):
         folder = Path(tempfile.mkdtemp())
@@ -144,11 +195,11 @@ class Team(unittest.TestCase):
         for key in install.TEAM:
             self.assertEqual((folder / key).read_bytes(), (install.TEAM_SOURCE / key).read_bytes(), key)
         self.assertEqual(run(folder, "--check"), 0)
-        (folder / "agents" / "searcher.md").write_text("edited")
+        (folder / "agents" / "scout.md").write_text("edited")
         self.assertEqual(run(folder, "--check"), 1)
-        (folder / "agents" / "searcher.md").write_bytes((install.TEAM_SOURCE / "agents/searcher.md").read_bytes())
+        (folder / "agents" / "scout.md").write_bytes((install.TEAM_SOURCE / "agents/scout.md").read_bytes())
         self.assertEqual(run(folder, "--uninstall"), 0)
-        self.assertFalse((folder / "skills" / "team").exists())
+        self.assertFalse((folder / "skills" / "orchestrate").exists())
         self.assertEqual([p.name for p in (folder / "agents").iterdir()], ["mine.md"])
 
     def test_identical_file_already_there_survives_uninstall(self):
@@ -160,7 +211,7 @@ class Team(unittest.TestCase):
         self.assertEqual(run(folder, "--apply", "--agents"), 0)
         self.assertEqual(run(folder, "--uninstall"), 0)
         self.assertTrue(own.exists())
-        self.assertFalse((folder / "agents" / "searcher.md").exists())
+        self.assertFalse((folder / "agents" / "scout.md").exists())
 
     def test_unknown_manifest_keys_are_ignored(self):
         folder = Path(tempfile.mkdtemp())
@@ -356,9 +407,9 @@ class Hooks(unittest.TestCase):
 
     def test_trim_only_plain_test_commands(self):
         updated = hook("playbook_trim_tests.py", "pytest -q")["updatedInput"]
-        self.assertEqual(updated, {"command": 'set -o pipefail; f=$(mktemp); pytest -q 2>&1 | tee "$f" | tail -n 100; s=$?; '
-                                   '[ "$(wc -l < "$f")" -gt 100 ] && echo "[full output: $f]"; (exit $s)',
-                                   "timeout": 5})
+        self.assertTrue(updated["command"].startswith("set -o pipefail; pytest -q 2>&1 | "), updated)
+        self.assertTrue(updated["command"].endswith("--filter"), updated)
+        self.assertEqual(updated["timeout"], 5)
         for command in ["pytest; ls", "pytest | head", "python3 x.py", "pytest $(x)", "pytest\nls", "pytestx"]:
             self.assertIsNone(hook("playbook_trim_tests.py", command), command)
 

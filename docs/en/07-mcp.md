@@ -34,7 +34,7 @@ claude mcp add --scope project --transport stdio db -- npx -y @bytebase/dbhub
 | GitHub (official MCP) | Issues, PRs and CI without `gh` | `gh` is installed and enough |
 | Context7 | Current library docs | You do not use outside libraries |
 | Playwright | Browser tests | There is no web UI |
-| Hugging Face | Models and datasets; used by `/hf-models` ([08](08-skills.md)) | You do not use Hugging Face |
+| Hugging Face | Models, datasets, Spaces. `/hf-models` and the chief orchestrator use it first when connected ([08](08-skills.md), [22](22-orchestrator.md)); without it, the public API with no token | You do not use Hugging Face |
 | Sentry, Linear | Errors, issues | The project does not use them |
 
 Not recommended: connectors you do not use. Each adds tool descriptions to context (deferred tool search lessens this).

@@ -4,17 +4,18 @@
 
 A tested setup and a short field guide for [Claude Code](https://code.claude.com/docs/en/overview): working rules, a guard for risky commands, token savers, templates and evals. Python standard library only; no Node, daemons or outside services.
 
-**For** people who already use Claude Code and want fewer wrong turns, fewer tokens and guardrails that actually hold.
+**For** beginners, who get a safe setup right after install (`/start`, a check before vague requests, explained risk prompts), and experienced users, who save tokens while running multiple agents. [Beginner start](docs/en/21-beginner-start.md) · [Chief orchestrator](docs/en/22-orchestrator.md)
 
 **In 30 seconds**
-- One command adds 10 short working rules, a Bash guard, test-output trimming and a few hooks to `~/.claude`, with a preview, `--check` and a clean undo ([13](docs/en/13-install.md)).
-- 20 short docs: the daily loop, CLAUDE.md, review, permissions, sessions, parallel work, MCP, tokens, then patterns for agent pipelines where code, not prompts, enforces the limits.
-- Measured on/off (9 coding tasks × 3 trials, Sonnet, hidden tests): with the kit 27/27 passed, without it 24/27; 24% fewer tokens and 11% lower cost per trial ([13](docs/en/13-install.md#checked-and-not-checked)).
+- One command adds 12 short working rules, a Bash guard, test-output trimming and a few hooks to `~/.claude`, with a preview, `--check` and a clean undo ([13](docs/en/13-install.md)).
+- Hugging Face work follows the task size: license, `gated` and download size are checked before code, and weights or `trust_remote_code` wait for your OK ([22](docs/en/22-orchestrator.md)).
+- 22 short docs: the daily loop, CLAUDE.md, review, permissions, sessions, parallel work, MCP, tokens, then patterns for agent pipelines where code, not prompts, enforces the limits.
+- Measured on/off (version 1.x, 9 coding tasks × 3 trials, Sonnet, hidden tests): with the kit 27/27 passed, without it 24/27; 24% fewer tokens and 11% lower cost per trial ([13](docs/en/13-install.md#checked-and-not-checked)). Version 2.0.0 (12 tasks × 3): 36/36 against 34/36 passed, 5% more tokens and 3% more cost ([evals](evals/README.md)).
 - Numbers appear only where they were measured, with the method ([20](docs/en/20-evidence.md)). Tests, a docs checker and install/uninstall run in CI on macOS, Windows and Linux.
 
 ```mermaid
 flowchart LR
-    A[install.py] -->|rules, deny rules, hooks, status line| B["~/.claude"]
+    A[install.py] -->|rules, deny rules, hooks| B["~/.claude"]
     P[plugin] -->|hooks, agents, skills| B
     T[templates/] -->|copy into a project| C[your project]
     B --> S[every Claude Code session]
@@ -49,7 +50,7 @@ python3 install.py --uninstall
 ```
 Read [what it changes](docs/en/13-install.md) first.
 
-**Hooks, agents and skills, as a plugin** (macOS and Linux; do not combine with `install.py`):
+**As a plugin** (macOS, Linux, and Windows with Git Bash; do not combine with `install.py`). Hooks, core rules, agents and skills:
 ```text
 /plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
 ```
@@ -61,7 +62,7 @@ Preview (`python3 install.py --agents`, paths shortened):
 ```text
   - add permissions.deny: Read(**/.env)
   - add PreToolUse hook (Bash): python3 "$HOME/.claude/hooks/playbook_guard.py"
-  - copy agents/searcher.md
+  - copy agents/scout.md
   - copy skills/kit-init/SKILL.md
   - append rules to CLAUDE.md (en)
 Dry run: nothing was written. Add --apply to install.
@@ -76,10 +77,10 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 | Folder | What it is |
 |---|---|
 | [setup/](setup) | What `install.py` puts in `~/.claude`: rules (`CLAUDE.en.md`, `CLAUDE.ko.md`) and [hooks](setup/hooks); also the plugin root (its agents and skills are copies of templates/basic, kept equal by a test) |
-| [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, searcher/implementer/reviewer/web-reader agents (haiku/sonnet, opus for risky reviews), `/team`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models) skills |
+| [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, chief-orchestrator, scout, architect, implementer, debugger, reviewer, web-reader and guide agents ([22](docs/en/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models) skills |
 | [templates/agent-pipeline](templates/agent-pipeline) | Multi-agent pipelines: role agents, code veto, JSON handoff, unattended runs |
 | [tools/](tools) | Measure and check: token report, guard replay, session replay, eval runner, docs checker |
-| [evals/](evals) | 9 small coding tasks (5 hard) with hidden tests, for comparing setups |
+| [evals/](evals) | 9 small coding tasks (5 hard) with hidden tests, plus 3 onboarding, L1 and L3 [scenarios](evals/README.md), for comparing setups |
 | [docs/en](docs/en), [docs/ko](docs/ko) | The guide, in English and Korean |
 | [tests/](tests) | Unit tests for all of the above |
 
@@ -133,6 +134,8 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 | # | |
 |---|---|
 | 20 | [What this is based on](docs/en/20-evidence.md) |
+| 21 | [Beginner start in 5 minutes](docs/en/21-beginner-start.md) |
+| 22 | [The chief orchestrator](docs/en/22-orchestrator.md) |
 
 **Reading order** New to Claude Code: 01, 02, 03, 04, 12, 13, 10. Building agents: 14–19. Doubting a claim: 20.
 

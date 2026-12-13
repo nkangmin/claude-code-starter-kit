@@ -24,8 +24,9 @@ python3 tools/token_report.py
 
 **큰 도구 출력** (2026-12-05, 기기 한 대, 메인 세션 기록에 [output_replay.py](../../tools/output_replay.py), 서브에이전트 기록 제외)
 - 어디로 가나: 도구 결과 글자 중 Bash 44.5%, MCP 30.6%(대부분 브라우저 도구), Read 15.1%, WebSearch 4.0%.
-- Claude Code는 이미 Bash 출력이 한도를 넘으면 파일에 저장하고 2KB 미리보기만 보여준다(시험: 11.9KB는 그대로, 15.4KB는 미리보기. 문서화된 `BASH_MAX_OUTPUT_LENGTH`로 낮출 수 있다: 6000이면 6.4KB가 미리보기). 그래서 키트는 Bash 명령을 감싸지 않고, `--lean`이 `bashOutputMaxChars: 15000`을 둔다.
-- 새는 곳은 그 파일이나 큰 파일을 통째로 다시 읽는 것이다. 읽기 가드 훅은 offset·limit 없이 20KB가 넘는 Read를 막고 검색 뒤 범위 읽기를 요구한다. limit을 주면 일부러 통째로 읽을 수 있다. 재생 추정: 도구 결과 글자의 7.3%(근사치: 훅은 파일 바이트, 재생은 결과 글자를 센다). 작은 시험(95KB 로그에서 오류 줄 하나 찾기, haiku, 사용자 설정 끔)에서 가드가 있으면 150k와 194k 토큰, 없으면 191k와 262k였고 모두 그 줄을 찾았다. 각 2회.
+- Claude Code는 이미 Bash 출력이 한도를 넘으면 파일에 저장하고 2KB 미리보기만 보여준다(시험: 11.9KB는 그대로, 15.4KB는 미리보기. 문서화된 `BASH_MAX_OUTPUT_LENGTH`로 낮출 수 있다: 6000이면 6.4KB가 미리보기). 그래서 모든 Bash 명령을 감싸지는 않고 평범한 테스트·빌드 명령만 감싸며(아래), `--lean`이 `bashOutputMaxChars: 15000`을 둔다.
+- 새는 곳은 그 파일이나 큰 파일을 통째로 다시 읽는 것이다. 읽기 가드 훅은 offset·limit 없이 20KB가 넘는 Read를 막고 검색 뒤 범위 읽기를 요구한다. 로그, lock 파일, 압축·생성 파일, `node_modules`·`dist`·`build`·`.next` 안의 파일은 8KB부터 막는다. 1MB가 넘으면 통째로 읽지 말고 서브에이전트에 검색을 맡기라고 한다. limit을 주면 일부러 읽을 수 있다. `head_limit` 없는 Grep 내용 출력은 100줄로 자른다. 재생 추정(20KB 기준만 있던 때): 도구 결과 글자의 7.3%(근사치: 훅은 파일 바이트, 재생은 결과 글자를 센다). 작은 시험(95KB 로그에서 오류 줄 하나 찾기, haiku, 사용자 설정 끔)에서 가드가 있으면 150k와 194k 토큰, 없으면 191k와 262k였고 모두 그 줄을 찾았다. 각 2회.
+- 테스트·빌드·린트·타입 검사 출력은 자르기 훅이 줄인다(npm·pnpm·yarn, vitest, jest, pytest, unittest, mypy, ruff, tsc, eslint, go, cargo, dotnet, msbuild, maven, gradle 등). 성공은 마지막 몇 줄, 실패는 핵심 오류 줄과 끝부분, 그리고 전체 로그 경로를 남긴다. 적용 조건은 [13](13-install.md).
 - 웹 페이지: `web-reader` 에이전트(sonnet. 웹 수집에서 haiku는 빈손이었다, [12](12-model-selection.md))가 출처와 함께 10줄 이내로 답만 돌려준다. 이 데스크톱 앱은 이미 페이지를 별도 에이전트에서 읽어서 여기서는 2.4%만 줄인다. WebFetch가 메인 컨텍스트에서 도는 CLI 세션이라면 효과가 크다(같은 재생에서 서브에이전트 포함 WebFetch가 전체 도구 출력의 23%).
 
 | 설정 ([`--lean`](13-install.md)이 추가) | 포기하는 것 |
@@ -76,7 +77,7 @@ python3 tools/token_report.py
 - 모델과 effort는 시작할 때 고른다. 모델을 바꾸면(또는 다른 `model`의 스킬·에이전트를 쓰면) 대화 전체를 캐시 없이 다시 읽는다. 오래된 모델에서는 effort 변경도 그렇다.
 - 캐시는 계정과 설정에 따라 5분 또는 1시간 공백을 버틴다(`promptCacheTtl`). 긴 세션에서 오래 쉬면 기록 비용을 다시 낸다.
 - `/usage`는 캐시 미스와, 최근 사용량의 10% 이상을 차지한 행동을 보여준다.
-- 같은 명령이 계속 실패하면 재시도 말고 접근을 바꾼다. [token-optimizer](https://github.com/alexgreensh/token-optimizer)는 반복 실패 뒤 알려주는 훅으로 이를 하고, 설치기도 비슷한 것을 넣는다([13](13-install.md)).
+- 같은 명령이 계속 실패하면 재시도 말고 접근을 바꾼다. [token-optimizer](https://github.com/alexgreensh/token-optimizer)는 반복 실패 뒤 알려주는 훅으로 이를 하고, 설치기도 비슷한 것을 넣는다(같은 명령이 두 번, 또는 Bash가 연속 세 번 실패할 때, [13](13-install.md)).
 
 **외부 측정** (2026-12-07에 검색·페이지 요약으로 확인, 여기서 재현하지 않음)
 - [컨텍스트 파일 연구](https://arxiv.org/abs/2602.11988)는 비용이 20% 넘게 늘고 성공률은 대체로 그대로라고 보고한다. `CLAUDE.md`는 짧게.

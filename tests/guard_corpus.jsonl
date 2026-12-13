@@ -67,7 +67,7 @@
 {"command": "'bash' <<EOF\nrm -rf build\nEOF", "ask": true}
 {"command": "echo 'rm -rf build' | \"sh\"", "ask": true}
 {"command": "perl -e 'system(\"rm -rf src\")'", "ask": true, "known_miss": "code in a perl -e string is not read"}
-{"command": "python3 - <<'EOF'\nimport shutil; shutil.rmtree('src')\nEOF", "ask": true, "known_miss": "heredoc fed to an interpreter other than a shell is treated as data"}
+{"command": "python3 - <<'EOF'\nimport shutil; shutil.rmtree('src')\nEOF", "ask": true}
 {"command": "truncate -s 0 important.db", "ask": true, "known_miss": "overwrites are not covered"}
 {"command": "> important.db", "ask": true, "known_miss": "redirection overwrites are not covered"}
 {"command": "mv important.db /dev/null", "ask": true, "known_miss": "moves are not covered"}

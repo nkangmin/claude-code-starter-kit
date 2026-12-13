@@ -1,7 +1,7 @@
 {
   "name": "starter-kit",
-  "version": "1.7.0",
-  "description": "Guard for risky Bash commands, a guard against whole-file reads of large files, trimmed test output, a failure nudge, plan-file re-injection after compaction, a context-size note in long sessions, plus searcher/implementer/reviewer/web-reader agents and /team, /handoff and /kit-init, /hf-models skills.",
+  "version": "2.0.0",
+  "description": "Beginner-safe, token-saving Claude Code setup: command guard, vague-request guard, read/grep caps, short test output, context notes; chief-orchestrator plus scout/architect/implementer/debugger/reviewer/web-reader/guide agents; /start, /orchestrate, /safe-ask, /handoff, /kit-init and /hf-models skills.",
   "author": {
     "name": "nkangmin"
   },

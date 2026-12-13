@@ -1,0 +1,156 @@
+"""Beginner features: broad-request detection, coach mode, /start safety checks, guard messages."""
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.dont_write_bytecode = True
+for folder in (ROOT, ROOT / "setup" / "hooks", ROOT / "setup" / "skills" / "start"):
+    sys.path.insert(0, str(folder))
+import install  # noqa: E402
+import playbook_guard  # noqa: E402
+import playbook_scope  # noqa: E402
+import scan  # noqa: E402
+
+SESSION = ROOT / "setup" / "hooks" / "playbook_session.py"
+SCAN = ROOT / "setup" / "skills" / "start" / "scan.py"
+
+
+def temp_dir(case):
+    folder = Path(tempfile.mkdtemp())
+    case.addCleanup(shutil.rmtree, folder)
+    return folder
+
+
+def run(script, args=(), env=()):
+    base = {k: v for k, v in os.environ.items() if not k.startswith("PLAYBOOK_")}
+    return subprocess.run([sys.executable, "-B", str(script), *args], input=b"{}", env=dict(base, **dict(env)),
+                          capture_output=True, check=True).stdout.decode("utf-8")
+
+
+class Scope(unittest.TestCase):
+    def test_broad_requests(self):
+        for prompt in ("다 고쳐줘", "이거 싹 정리해줘", "왜 안 돼 고쳐줘", "안돼요 고쳐주세요", "에러 나 해결해줘",
+                       "버그 좀 고쳐줘", "전체적으로 개선해줘", "알아서 최적화 부탁해", "이거 리팩토링해줘",
+                       "배포할 수 있게 만들어줘", "완벽하게 만들어줘", "make it production-ready", "fix all issues",
+                       "Can you fix all the bugs?", "clean up my project", "please optimize this",
+                       "make the app better", "it doesn't work, fix it", "rewrite the whole thing"):
+            self.assertTrue(playbook_scope.vague(prompt), prompt)
+
+    def test_specific_requests_and_questions(self):
+        for prompt in ("app.py 다 고쳐줘", "`login` 함수 전부 정리해줘", "getUser 다 고쳐줘", "fix all errors in parse_date()",
+                       "TypeError: x is undefined 고쳐줘", "로그인 버튼이 안 돼 고쳐줘", "왜 안 돼?", "다음 단계 정리해줘",
+                       "전부 고쳐야 할까?", "다 바꿔도 돼?", "코드 정리하는 방법 알려줘", "이 프로젝트 전체 구조 설명해줘",
+                       "다 고쳤어?", "how do I fix all errors?", "should we refactor the whole app?",
+                       "what does this code do", "don't refactor the whole project", "fix the app crash on startup",
+                       "update the project README title", "make it work with Python 3.8", "fix line 42",
+                       "add a logout button", "fix it"):
+            self.assertFalse(playbook_scope.vague(prompt), prompt)
+
+    def test_words_that_only_look_broad(self):
+        for prompt in ("다크 모드 색 바꿔", "다운로드 버튼 색 바꿔", "전체 선택 버튼 버그 고쳐",
+                       "fix the typo in the app", "fix the login button in the app"):
+            self.assertFalse(playbook_scope.vague(prompt), prompt)
+        for prompt in ("싹 다 고쳐줘", "다고쳐줘", "전체 코드 정리해줘", "fix the app", "fix all bugs in the app"):
+            self.assertTrue(playbook_scope.vague(prompt), prompt)
+
+    def test_note_says_how_to_undo(self):
+        for word in ("goal", "scope", "risk", "Esc", "/rewind", "git", "proceed"):
+            self.assertIn(word, playbook_scope.NOTE)
+
+
+class Coach(unittest.TestCase):
+    def test_persists_until_turned_off_and_env_wins(self):
+        config, project = temp_dir(self), temp_dir(self)
+        (config / "CLAUDE.md").write_text("<!-- playbook:begin -->", encoding="utf-8")
+        env = {"CLAUDE_CONFIG_DIR": str(config)}
+        self.assertEqual(run(SESSION, env=env), "")
+        self.assertIn("coach mode: on", run(SCAN, ["--coach", "on", str(project)], env))
+        text = run(SESSION, env=env)
+        self.assertIn("Coach mode", text)
+        self.assertNotIn("Playbook rules", text)
+        self.assertEqual(run(SESSION, env=dict(env, PLAYBOOK_COACH="0")), "")
+        if os.name != "nt":
+            state = config / "playbook-state"
+            self.assertEqual([stat.S_IMODE(p.stat().st_mode) for p in (state, state / "coach")], [0o700, 0o600])
+        run(SCAN, ["--coach", "off"], env)
+        self.assertEqual(run(SESSION, env=env), "")
+        self.assertIn("Coach mode", run(SESSION, env=dict(env, PLAYBOOK_COACH="1")))
+        self.assertEqual(list(project.iterdir()), [])
+
+    def test_rules_include_the_contract_line(self):
+        self.assertIn("stated contract", run(SESSION, env={"CLAUDE_CONFIG_DIR": str(temp_dir(self))}))
+
+    def test_installer_adds_the_session_hook_without_repeating_rules(self):
+        config = temp_dir(self)
+        with mock.patch("sys.stdout", io.StringIO()):
+            install.main(["--claude-dir", str(config), "--apply"])
+        hooks = json.loads((config / "settings.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+        self.assertIn("startup|clear|compact", [group["matcher"] for group in hooks])
+        env = {"CLAUDE_CONFIG_DIR": str(config), "PLAYBOOK_COACH": "1"}
+        text = run(config / "hooks" / "playbook_session.py", env=env)
+        self.assertIn("Coach mode", text)
+        self.assertNotIn("Playbook rules", text)
+
+
+class Scan(unittest.TestCase):
+    def test_unprotected_project_gets_a_next_step_for_each_risk(self):
+        folder, home = temp_dir(self), temp_dir(self)
+        (folder / ".env.local").write_text("TOKEN=do-not-print")
+        (folder / "package.json").write_text("{}")
+        text = scan.scan(folder, home)
+        for expected in ("no deny rule", ".gitignore does not list: .env.local, node_modules/",
+                         "no CLAUDE.md", "not a git"):
+            self.assertIn(expected, text)
+        self.assertEqual(text.count("next (after one yes)"), 4)
+        self.assertNotIn("do-not-print", text)
+
+    def test_protected_project_has_no_warnings(self):
+        folder, home = temp_dir(self), temp_dir(self)
+        (folder / ".git").mkdir()
+        (folder / ".claude").mkdir()
+        (folder / ".claude" / "CLAUDE.md").write_text("notes")
+        (folder / "package.json").write_text("{}")
+        (folder / ".env").write_text("x")
+        (folder / ".gitignore").write_text("**/.env\n/node_modules/\n", encoding="utf-8-sig")
+        (folder / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Read(**/.env)"]}}))
+        self.assertNotIn("WARNING", scan.scan(folder, home))
+        (folder / ".gitignore").write_text(".env*\n!.env\nnode_modules\n")
+        self.assertIn("does not list: .env", scan.scan(folder, home))
+
+
+class Guard(unittest.TestCase):
+    def test_every_reason_is_explained_in_both_languages(self):
+        for _, reason in playbook_guard.ASK:
+            self.assertIn(reason, playbook_guard.WHY)
+        message = playbook_guard.explain("force push")
+        for part in ("force push", "commits others pushed", "커밋이 사라질", "choose No", "물어보세요"):
+            self.assertIn(part, message)
+
+    def test_quoted_and_here_string_markers_are_not_heredocs(self):
+        for command in ('cat <<<"hello"\nrm -rf ~/project', 'echo "use <<EOF"\nrm -rf ~/project',
+                        "echo '<<EOF'\nrm -rf ~/project", "# <<EOF\nrm -rf ~/project",
+                        'echo "two\nlines <<EOF"\nrm -rf ~/project'):
+            self.assertEqual(playbook_guard.check(command), "recursive delete", command)
+
+    def test_heredoc_fed_to_an_interpreter_is_code(self):
+        for runner in ("python3", "python3 -", "bash", "sh", "node", "/usr/bin/env python3"):
+            command = "%s <<'EOF'\nimport shutil\nshutil.rmtree('/home/x')\nEOF" % runner
+            self.assertEqual(playbook_guard.check(command), "recursive delete", command)
+        self.assertEqual(playbook_guard.check("cat <<EOF | python3\nos.system('rm -rf ~/p')\nEOF"),
+                         "recursive delete")
+        for target in ("notes.txt", "tool.py"):
+            command = "cat > %s <<EOF\nrm -rf ~/project\nEOF\nls" % target
+            self.assertIsNone(playbook_guard.check(command), command)
+
+
+if __name__ == "__main__":
+    unittest.main()

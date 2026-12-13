@@ -24,7 +24,7 @@ argument-hint: "[round]"
 ## Absolute rules
 - Never overturn a VETO or skip the check.
 ```
-일반 프로젝트용 `/team`(작업 크기 판단과 에이전트 구성 제안)과 `/handoff`(인계 노트), `/kit-init`(확인한 명령으로 짧은 프로젝트 CLAUDE.md), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기 코드)은 [templates/basic](../../templates/basic)에 있다.
+일반 프로젝트용 `/orchestrate`(작업 크기 판단과 팀 구성, [22](22-orchestrator.md)), `/start`(초보자 첫 화면), `/safe-ask`(모호한 요청 확인)과 `/handoff`(인계 노트), `/kit-init`(확인한 명령으로 짧은 프로젝트 CLAUDE.md), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기 코드)은 [templates/basic](../../templates/basic)에 있다.
 
 **스킬 찾기** [vercel-labs/skills](https://github.com/vercel-labs/skills)(GitHub 별 약 42k)는 `find-skills` 스킬과 `skills` CLI(레지스트리 skills.sh)를 준다. Node.js 22.20+가 필요하다.
 - `npx skills find <query>`로 찾고, `npx skills add <owner/repo> -s <skill> -g -a claude-code`로 `~/.claude/skills/`에 전역 설치하고, `npx skills update`, `npx skills remove`로 갱신과 삭제를 한다.
@@ -35,10 +35,10 @@ argument-hint: "[round]"
 - Node가 없으면 SkillDB 플러그인은 찾기와 미리보기만 한다(전체 내용은 유료 키가 필요하고 운영자가 확인되지 않았다). 추천하지 않는다.
 
 **추천 스킬**
-- `/team`: 작업 크기 판단과 에이전트 구성 제안(이 키트).
+- `/orchestrate`, `/start`, `/safe-ask`: 작업 크기 판단, 첫 안내, 범위 확인(이 키트).
 - `/handoff`: 인계 노트 쓰기(이 키트).
 - `/kit-init`: 확인한 명령으로 짧은 프로젝트 CLAUDE.md(이 키트).
-- `/hf-models`: Hugging Face 모델 찾기, 비교(최대 5개: 파라미터, 라이선스, gated, 다운로드 수, 갱신일), 불러오기 코드. Hugging Face 커넥터가 있으면 쓰고 없으면 공개 API를 쓴다. HF_TOKEN을 대화에서 묻지 않는다. 가중치를 받기 전에 다운로드 크기를 밝히고 OK를 기다린다(이 키트).
+- `/hf-models`: Hugging Face 모델(필요하면 데이터셋·Space) 찾기, 비교(최대 5개: 파라미터, 라이선스, gated, 다운로드 수, 갱신일), 불러오기 코드. Hugging Face 커넥터·플러그인이 있으면 먼저 쓰고 없으면 공개 API에서 필요한 필드만 뽑는다. 깊이는 단계별로 다르다: L1 추천(라이선스·크기 확인), L2 파이프라인 연결(가짜 모델 테스트), L3 상업·프로덕션(받기 전에 설계 승인). HF_TOKEN을 대화에서 묻지 않고, 가중치를 받기 전에 크기를 밝히고 OK를 기다린다(이 키트).
 - plugin-dev(Anthropic): 플러그인, 에이전트, 스킬 검증.
 - code-review, Claude Security(Anthropic): 리뷰와 보안.
 - commit-commands(Anthropic): 커밋과 PR 명령.

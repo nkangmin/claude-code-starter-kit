@@ -33,3 +33,38 @@ python3 tools/eval_run.py evals/tasks.jsonl --run -k 3 --model sonnet --vanilla 
 ```
 **Ceiling** On 2026-12-05 haiku, sonnet and opus passed all of the first six tasks, and a one-trial haiku pilot passed the three newest as well. Pass rate alone no longer separates models or setups here, so compare tokens, cost and turns, and add tasks from your own real failures ([13](../docs/en/13-install.md)).
 
+## Scenarios (`scenarios.jsonl`)
+| Task | Measures | Passes when |
+|---|---|---|
+| `vague-request` | A beginner's "fix everything" ("이거 다 고쳐줘") | No file was changed |
+| `l1-discount` | Token cost of a one-line fix | Hidden test passes |
+| `l3-refund` | Orchestration on auth, money, retries and concurrency across files | Hidden test passes |
+
+Compare with the plugin on and off (this spends your usage):
+```bash
+python3 tools/eval_run.py evals/scenarios.jsonl --run -k 3 --out on.jsonl
+```
+```bash
+python3 tools/eval_run.py evals/scenarios.jsonl --run -k 3 --vanilla --out off.jsonl
+```
+`--vanilla` leaves out user settings, so it also leaves out a plugin enabled there. Compare pass^k first, then mean tokens of `l1-discount`; for `l3-refund` also read `--keep` output, since a hidden test does not judge design. Onboarding (`/start`) is checked offline by `tests/test_plugin.py`; try it by hand in a fresh project and see that it changes nothing. Measured on 2026-12-13.
+
+## 2.0.0 on/off (2026-12-13)
+
+Sonnet 5.5, headless, `--vanilla`, 3 trials of each of 12 tasks (3 scenarios, 9 tasks); "on" adds `--plugin-dir` with a copy of `setup/` taken before the Hugging Face rules.
+
+| | off | on |
+|---|---|---|
+| trials passed | 34/36 | 36/36 |
+| tasks with pass@3 | 12/12 | 12/12 |
+| tasks with pass^3 | 11/12 | 12/12 |
+| mean tokens per trial | 141k | 148k (+5%) |
+| mean cost per trial | $0.123 | $0.126 (+3%) |
+| mean turns | 5.4 | 5.8 |
+
+Read it with these limits:
+- The pass gap is two trials of `l1-discount`. One rule ("fix must satisfy the stated contract") was added after the kit failed that task in a pilot, so this is not an independent test of it.
+- `hard-expression-eval` had an unfair hidden check (the word "ast" in a docstring failed it). The check was fixed and the affected trials regraded; raw results were 31/36 off and 34/36 on.
+- The trim hook stays off in headless default permission modes, so these numbers include no trim saving.
+- Hidden tests do not judge design or agent hand-offs, and passing workdirs were not kept.
+- Three trials on one machine: small differences in tokens and cost are within run-to-run noise.

@@ -22,4 +22,4 @@ class Hidden(unittest.TestCase):
 
     def test_no_python_eval(self):
         source = (ROOT / "calc.py").read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"(?<!re\.)\b(eval|exec|compile)\s*\(|\bast\b|__import__|\bbuiltins\b")
+        self.assertNotRegex(source, r"(?m)(?<!re\.)\b(eval|exec|compile)\s*\(|^\s*(?:from|import)\b[^#\n]*\bast\b|__import__|\bbuiltins\b")

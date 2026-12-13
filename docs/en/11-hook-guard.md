@@ -24,4 +24,6 @@ It should print `2`.
 
 **Canaries** A fake secret file that nothing should read shows when something tries. In Anthropic's sandbox-escape evaluation (1,700+ scenarios), honeytokens would have stopped about 93% of escapes, with no false positives.
 
-**Limits** Only `Bash` is inspected, and a regex can be bypassed with a rewritten command: on the kit's [bypass corpus](../../tests/guard_corpus.jsonl) it asks on 68 of 80 risky forms, and the 12 misses are listed. Treat it as a guard against mistakes, not a security boundary, and combine it with file permissions, sandboxing and deny rules. The template's `.env` rule is broad and may give false positives.
+**The kit's guard** ([playbook_guard.py](../../setup/hooks/playbook_guard.py), [13](13-install.md)), unlike the template hook above, only asks and never blocks; if it cannot read its input, the normal permission flow applies. The prompt says what is at risk (English and Korean) and what to ask Claude after choosing No if unsure. A heredoc body is normally treated as data, but when its line feeds an interpreter such as `python`, `sh`, `bash`, `zsh`, `node`, `ruby` or `perl`, it is checked as code.
+
+**Limits** Only `Bash` is inspected, and a regex can be bypassed with a rewritten command: on the kit's [bypass corpus](../../tests/guard_corpus.jsonl) it asks on 69 of 80 risky forms, and the 11 misses are listed. Treat it as a guard against mistakes, not a security boundary, and combine it with file permissions, sandboxing and deny rules. The template's `.env` rule is broad and may give false positives.

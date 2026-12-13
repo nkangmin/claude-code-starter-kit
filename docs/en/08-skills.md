@@ -24,7 +24,7 @@ argument-hint: "[round]"
 ## Absolute rules
 - Never overturn a VETO or skip the check.
 ```
-For any project, `/team` (size the task and propose agents) `/handoff` (handoff note), `/kit-init` (a short, verified project CLAUDE.md), `/hf-models` (find, compare and load Hugging Face models) are in [templates/basic](../../templates/basic).
+For any project, `/orchestrate` (size the task and propose agents) `/handoff` (handoff note), `/kit-init` (a short, verified project CLAUDE.md), `/hf-models` (find, compare and load Hugging Face models) are in [templates/basic](../../templates/basic).
 
 **Finding skills** [vercel-labs/skills](https://github.com/vercel-labs/skills) (about 42k stars on GitHub) ships the `find-skills` skill and the `skills` CLI (registry skills.sh). It needs Node.js 22.20+.
 - `npx skills find <query>` searches; `npx skills add <owner/repo> -s <skill> -g -a claude-code` installs globally into `~/.claude/skills/`; `npx skills update` and `npx skills remove` update and remove.
@@ -35,10 +35,10 @@ For any project, `/team` (size the task and propose agents) `/handoff` (handoff 
 - Without Node, the SkillDB plugin only searches and previews (full content needs a paid key; the operator is not identified). Not recommended.
 
 **Recommended skills**
-- `/team`: size the task and propose agents (this kit).
+- `/orchestrate`: size the task and propose agents (this kit).
 - `/handoff`: write a handoff note (this kit).
 - `/kit-init`: a short, verified project CLAUDE.md (this kit).
-- `/hf-models`: find, compare (up to 5: params, license, gated, downloads, updated) and load Hugging Face models; uses the Hugging Face connector if connected, else the public API; never asks for HF_TOKEN in chat; states the download size and waits for OK before downloading weights (this kit).
+- `/hf-models`: find, compare (up to 5: params, license, gated, downloads, updated) and load Hugging Face models, plus datasets and Spaces when needed; uses a Hugging Face connector or plugin first, else extracts only the needed fields from the public API. Depth follows the level: L1 recommendation (license and size checked), L2 pipeline integration (test with a fake model), L3 commercial or production (design approved before any download). Never asks for HF_TOKEN in chat; states the download size and waits for OK before downloading weights (this kit).
 - plugin-dev (Anthropic): validates plugins, agents and skills.
 - code-review and Claude Security (Anthropic): review and security.
 - commit-commands (Anthropic): commit and PR commands.
