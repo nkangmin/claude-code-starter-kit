@@ -15,7 +15,7 @@ Agents and skills for people starting with Claude Code. This edition is Markdown
 
 ## Permissions and network
 
-Agents and skills act through Claude Code's normal tools, under your permission settings. `/hf-models` reads public model information from huggingface.co and needs no token.
+Agents and skills act through Claude Code's normal tools, under your permission settings. `/hf-models` reads public model information from huggingface.co and needs no token. The web-reader agent searches and reads public pages. See the [privacy policy](PRIVACY.md).
 
 ## Not included
 

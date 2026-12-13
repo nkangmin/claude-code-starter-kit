@@ -14,5 +14,6 @@
     "subagents",
     "tokens",
     "skills"
-  ]
+  ],
+  "privacyPolicyUrl": "https://github.com/nkangmin/claude-code-starter-kit/blob/main/directory/PRIVACY.md"
 }
