@@ -9,6 +9,11 @@
       "name": "starter-kit",
       "source": "./setup",
       "description": "Beginner-safe, token-saving Claude Code setup: command guard, vague-request guard, read/grep caps, short test output, context notes; chief-orchestrator plus scout/architect/implementer/debugger/reviewer/web-reader/guide agents; /start, /orchestrate, /safe-ask, /handoff, /kit-init and /hf-models skills."
+    },
+    {
+      "name": "starter-kit-lite",
+      "source": "./directory",
+      "description": "Beginner-friendly Claude Code agents and skills: size a task and use the smallest team that keeps quality, confirm vague requests before editing, hand off between sessions, write a short CLAUDE.md, pick Hugging Face models. No hooks or scripts."
     }
   ]
 }
