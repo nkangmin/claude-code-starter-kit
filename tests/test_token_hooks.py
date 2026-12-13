@@ -43,7 +43,7 @@ class Trim(unittest.TestCase):
     def test_headless_is_left_alone_where_it_would_need_a_new_permission(self):
         for mode in ("default", "acceptEdits", "plan", "dontAsk"):
             self.assertIsNone(self.rewritten("npm test", mode=mode, entry="sdk-cli"), mode)
-            for entry in ("cli", "claude-desktop"):  # a person can answer
+            for entry in ("cli", "claude-desktop") if mode != "dontAsk" else ():  # a person can answer
                 self.assertIsNotNone(self.rewritten("npm test", mode=mode, entry=entry), (mode, entry))
         for mode in ("auto", "bypassPermissions"):
             self.assertIsNotNone(self.rewritten("npm test", mode=mode, entry="sdk-cli"), mode)

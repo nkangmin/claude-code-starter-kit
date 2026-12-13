@@ -37,9 +37,12 @@ PATTERN = re.compile(r"(?:(?:npx|poetry run|uv run) )?(?:%s)(?: [^;&|<>`$#\\\x00
 SKIP = re.compile(r"--watch|\b(?:tsc|vitest)\b.* -w(?: |$)"
                   r"| (?:-h|--help|--version|--collect-only|--co|--showConfig|--print-config|--list[\w-]*)(?:[ =]|$)")
 NO_PROMPT = {"bypassPermissions", "auto"}  # headless runs rewrite only in these: nobody can answer
-ASKING_MODES = {"default", "acceptEdits"}
+ASKING_MODES = {"default", "acceptEdits", "dontAsk"}
+# "allow" skips Claude Code's own command checks, so no quotes or glob syntax: zsh `*(e:...:)` runs code.
+PLAIN = re.compile(r"[\w ./:=@,+-]+")
 MANAGED = ("/Library/Application Support/ClaudeCode/managed-settings.json",
-           "/etc/claude-code/managed-settings.json", "C:/Program Files/ClaudeCode/managed-settings.json")
+           "/etc/claude-code/managed-settings.json", "C:/Program Files/ClaudeCode/managed-settings.json",
+           "/Library/Managed Preferences/com.anthropic.claudecode.plist")
 # package.json scripts that stay running, and the options that make them run once.
 WATCHING = re.compile(r"--watch(?:All)?\b|\breact-scripts test\b|\bng test\b|\bkarma start\b|\bvitest\b"
                       r"|\b(?:tsc|jest)\b.* -w\b")
@@ -254,10 +257,12 @@ def main(argv=None):
                 or watches(command, data.get("cwd"))):
             return 0
         mode = data.get("permission_mode")
-        allowed = mode in ASKING_MODES and already_allowed(
+        allowed = mode in ASKING_MODES and bool(PLAIN.fullmatch(command)) and already_allowed(
             command, os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
         if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli" and mode not in NO_PROMPT and not allowed:
             return 0
+        if mode == "dontAsk" and not allowed:
+            return 0  # nobody is asked, so the rewritten command would just be refused
         output = {"hookEventName": "PreToolUse", "updatedInput": dict(tool_input, command=wrap(command))}
         if allowed:
             output["permissionDecision"] = "allow"

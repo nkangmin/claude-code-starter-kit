@@ -73,8 +73,17 @@ class Allow(Temp):
         self.assertNotIn("permissionDecision", self.run_hook(allow=["Bash(ls *)"]))
         for block in ("deny", "ask"):
             self.assertNotIn("permissionDecision", self.run_hook(**{"allow": ["Bash"], block: ["Bash(npm *)"]}))
-        for mode in ("plan", "dontAsk", "auto", "bypassPermissions"):
+        for mode in ("plan", "auto", "bypassPermissions"):
             self.assertNotIn("permissionDecision", self.run_hook(mode=mode, allow=["Bash(npm test)"]), mode)
+
+    def test_shell_syntax_is_never_auto_allowed(self):
+        for command in ("pytest *(e:'touch /tmp/x':)", 'pytest -k "a"', "pytest ~/x", "pytest {a,b}"):
+            out = self.run_hook(command=command, allow=["Bash"]) or {}
+            self.assertNotIn("permissionDecision", out, command)
+
+    def test_dont_ask_mode_allows_or_leaves_alone(self):
+        self.assertEqual(self.run_hook(mode="dontAsk", allow=["Bash(npm test)"])["permissionDecision"], "allow")
+        self.assertIsNone(self.run_hook(mode="dontAsk", allow=[]))
 
     def test_untrusted_folder_rules_are_not_trusted(self):
         self.assertNotIn("permissionDecision", self.run_hook(trust=False, allow=["Bash"]))
