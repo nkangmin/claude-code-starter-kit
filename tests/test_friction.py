@@ -104,6 +104,31 @@ class Allow(Temp):
             with mock.patch.object(trim, "MANAGED", (str(self.dir / "managed.json"),)):
                 self.assertFalse(trim.already_allowed("npm test", None))
 
+    def test_managed_drop_in_folder_mdm_and_server_cache_count(self):
+        base, config = self.dir / "sys", str(self.dir / "config")
+        files = (str(base / "managed-settings.json"), str(base / "com.anthropic.claudecode.plist"))
+        with mock.patch.object(trim, "MANAGED", files), mock.patch.object(trim.sys, "platform", "linux"), \
+                mock.patch.dict(os.environ, USER="kit"):
+            self.assertFalse(trim.managed(config))
+            for found in ("sys/managed-settings.d/10.json", "sys/kit/com.anthropic.claudecode.plist",
+                          "config/remote-settings.json"):
+                self.write(found, "{}")
+                self.assertTrue(trim.managed(config), found)
+                (self.dir / found).unlink()
+                if "managed-settings.d" in found:
+                    (self.dir / found).parent.rmdir()
+
+    def test_windows_registry_policy_counts(self):
+        def fake(error):
+            key = mock.MagicMock()
+            opened = mock.Mock(side_effect=error) if error else mock.Mock(return_value=key)
+            return mock.Mock(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2, OpenKey=opened)
+
+        with mock.patch.object(trim, "MANAGED", ()), mock.patch.object(trim.sys, "platform", "win32"):
+            for error, want in ((None, True), (FileNotFoundError(), False), (PermissionError(), True)):
+                with mock.patch.dict(sys.modules, winreg=fake(error)):
+                    self.assertEqual(trim.managed(str(self.dir)), want, repr(error))
+
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")
 class Tracked(Temp):

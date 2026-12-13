@@ -70,3 +70,22 @@ Read it with these limits:
 - The trim hook stays off in headless default permission modes without a matching allow rule in settings, so these numbers include no trim saving.
 - Hidden tests do not judge design or agent hand-offs, and passing workdirs were not kept.
 - Three trials on one machine: small differences in tokens and cost are within run-to-run noise.
+
+## Live checks: HF L2 and starter-kit-lite (2026-12-14)
+
+Claude Code 2.1.332, Sonnet, headless, `--setting-sources project,local`, `acceptEdits`, a throwaway keyword-router project. Other locally installed plugins were also loaded. One trial each, so this shows behaviour, not a pass rate. Tokens are input, cache and output of the main loop.
+
+| Run | Result | Turns | Tokens | Cost |
+|---|---|---|---|---|
+| `/starter-kit:orchestrate`, HF L2, first try | **Fail**: metadata calls were refused, it wrote the code anyway, and the code downloaded about 470 MB on first use | 11 | 200k | $0.157 |
+| same task after the rule change | Pass: checked through `web-reader`, rejected models named with a reason, 5 tests with a fake model, `local_files_only` by default | 15 | 419k | $0.265 |
+| lite `/start` | Pass: report only, no change | 2 | 67k | $0.071 |
+| lite `/orchestrate` (L1) | Pass: 4 tests | 6 | 110k | $0.084 |
+| lite `/hf-models` (L1) | Pass: table, pick, loading code, nothing downloaded | 11 | 332k | $0.214 |
+| lite `guide` agent | Pass: answer relayed | 3 | 104k | $0.073 |
+| lite `chief-orchestrator` as main agent (L1) | Pass: fix and test | 7 | 86k | $0.086 |
+
+- No missing hook or script errors in the lite runs.
+- The Hugging Face cache did not grow, and no code used `trust_remote_code`.
+- In the passing L2 run the main agent wrote the code itself; neither `scout` nor `implementer` ran.
+- The real model was never loaded, so routing accuracy and the 0.35 threshold are untested.

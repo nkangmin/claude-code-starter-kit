@@ -2,6 +2,11 @@
 
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
+## Unreleased
+- **Hugging Face L2:** no code before license, `gated` and size are checked (with a `WebFetch` fallback when `curl` is refused), and the integration must not download weights on its own.
+- **Trim hook:** also stops auto-allowing when it finds `managed-settings.d/`, a per-user MDM plist, a Windows policy registry value (HKLM or HKCU) or the server-managed cache `remote-settings.json`. A server policy not cached yet, a gateway and the registry seen from WSL are still not detected.
+- **starter-kit-lite:** a Markdown-only edition in `directory/`, with no hooks or scripts, submitted to the Claude plugin directory.
+
 ## 2.0.0 (2026-12-14)
 - **Chief orchestrator:** L0-L3 sizing by uncertainty, coupling, blast radius and cost vs benefit; new agents `chief-orchestrator` (sonnet), `architect`, `debugger`, `guide`; `searcher` became `scout`; `/team` became `/orchestrate`. Opus only for `architect` or `reviewer` on high-risk work. Parallel implementers get owned files, a do-not-touch list and a verify command; replies use five fixed keys; escalations are recorded in PLAN.md or PROGRESS.md. All agents have a turn limit and a reply limit.
 - **Beginners:** `/start` (project and safety check), `/safe-ask`, a wider vague-request hook (a regex, it can miss), plain-language guard prompts. Coach mode now persists: `/start` turns it on, `/start off` turns it off, `PLAYBOOK_COACH=1` or `0` overrides.

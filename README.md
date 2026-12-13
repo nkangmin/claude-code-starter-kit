@@ -64,7 +64,7 @@ Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run l
 | Hook | What it does |
 |---|---|
 | Command guard (Bash, PowerShell) | Asks before commands that are hard to undo; never approves |
-| Output trim (Bash) | Rewrites a plain test, build or lint command to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no managed settings file is found |
+| Output trim (Bash) | Rewrites a plain test, build or lint command to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no organization policy is detected |
 | Read guard (Read, Grep, Glob) | Refuses whole reads of large files and match-all searches over dependency folders; caps Grep output |
 | Session, prompt, compaction and failure notes | Add short text to Claude's context: working rules, vague-request check, context size, progress file, repeated failures |
 

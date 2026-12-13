@@ -12,7 +12,7 @@ modes, background runs and the PowerShell tool.
 The rewritten command no longer matches allow rules such as Bash(npm test:*). So in the default
 and acceptEdits modes the hook answers "allow" itself, but only when the plain command already
 matches an allow rule in the user settings (or, in a folder you have trusted, the project or
-local settings), matches no deny or ask rule in any of them, and no managed settings file exists. Claude Code still applies its deny and ask rules to the
+local settings), matches no deny or ask rule in any of them, and no managed policy is found (see managed()). Claude Code still applies its deny and ask rules to the
 rewritten command. Otherwise a person may be asked. `claude -p` cannot be asked: there it
 rewrites only when the command is allowed this way or the mode does not ask (NO_PROMPT).
 Turn off with PLAYBOOK_DISABLED_HOOKS=trim.
@@ -210,11 +210,40 @@ def trusted(project):
     return True
 
 
+def managed(config):
+    """True when an organization policy is present: then the hook never answers "allow" itself.
+
+    Seen: the managed settings files and their managed-settings.d folder, the macOS MDM plist, the
+    Windows policy registry values (HKLM and HKCU) and the server-managed cache in the config folder.
+    Not seen: a server policy that has not been cached yet, a gateway, or the Windows registry from WSL.
+    """
+    paths = list(MANAGED) + [os.path.join(config, "remote-settings.json")]
+    paths += [os.path.join(os.path.dirname(p), "managed-settings.d") for p in MANAGED if p.endswith(".json")]
+    user = os.environ.get("USER")
+    if user:  # MDM can also deliver per user
+        paths += [os.path.join(os.path.dirname(p), user, os.path.basename(p)) for p in MANAGED if p.endswith(".plist")]
+    if any(os.path.exists(p) for p in paths):
+        return True
+    if sys.platform != "win32":
+        return False
+    import winreg
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, r"SOFTWARE\Policies\ClaudeCode") as key:
+                winreg.QueryValueEx(key, "Settings")
+            return True
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True  # a policy key that cannot be read counts as a policy
+    return False
+
+
 def already_allowed(command, project):
     """True only if the user's own settings let the plain command run without asking."""
-    if any(os.path.exists(p) for p in MANAGED):
-        return False  # an organization's policy may ignore user rules: do not second-guess it
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    if managed(config):
+        return False  # an organization's policy may ignore user rules: do not second-guess it
     files = [os.path.join(config, "settings.json")]
     if project:
         files += [os.path.join(project, ".claude", n) for n in ("settings.json", "settings.local.json")]
