@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse(Read|Grep) hook: stop whole-file reads of large text files, cap Grep content output.
+"""PreToolUse(Read|Grep|Glob) hook: stop whole-file reads of large text files, cap Grep content output.
 
 A large file read without offset or limit enters the context in full and is reread
 on every later turn. This sends Claude back to search first and read a range. Passing
@@ -7,6 +7,10 @@ limit (or offset) reads anything on purpose, so nothing is blocked for good.
 Generated files (minified, maps, lock files, dist/build output, node_modules) and logs get
 a lower limit. A Grep in content mode without head_limit gets head_limit 100; any explicit
 head_limit (0 = unlimited) is respected.
+
+Claude Code already cuts Glob at 100 paths, so only one case is left: a match-all pattern in a
+folder holding dependencies or build output, where those 100 paths are mostly noise. It is
+refused with a hint; any narrower pattern or path passes.
 """
 import json
 import os
@@ -20,6 +24,8 @@ NOISY = re.compile(r"(?:\.(?:log(?:\.\d+)?|jsonl|lock|map)|\.(?:min|generated)\.
                    r"|_pb2(?:_grpc)?\.py|package-lock\.json|pnpm-lock\.yaml|go\.sum)$", re.I)
 NOISY_DIRS = {"node_modules", "dist", "build", ".next"}
 GREP_LINES = 100
+CATCH_ALL = re.compile(r"(?:\*\*/)*\*{1,2}(?:/\*)?(?:\.\*)?")  # *, **, **/*, **/*.*
+HEAVY = NOISY_DIRS | {".venv", "venv", "target", "__pycache__"}
 SKIP = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".ipynb", ".svg"}
 
 
@@ -70,6 +76,18 @@ def capped_grep(tool_input):
     return dict(tool_input, head_limit=GREP_LINES)
 
 
+def broad_glob(tool_input, cwd=None):
+    """Why this Glob should be narrowed, or None to let it through."""
+    if not CATCH_ALL.fullmatch(tool_input.get("pattern") or ""):
+        return None
+    root = os.path.join(cwd or ".", tool_input.get("path") or "")
+    heavy = sorted(d for d in HEAVY if os.path.isdir(os.path.join(root, d)))
+    if not heavy:
+        return None
+    return ("Playbook read guard: this pattern also lists %s, and Glob shows only 100 paths. "
+            "Use a narrower pattern or path, such as src/**/* or **/*.py." % ", ".join(heavy))
+
+
 def main():
     if {"read", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
@@ -77,7 +95,8 @@ def main():
         data = json.loads(sys.stdin.buffer.read())
         tool_input = data["tool_input"]
         grep = data.get("tool_name") == "Grep"
-        why = None if grep else reason(tool_input, data.get("cwd"))
+        check = broad_glob if data.get("tool_name") == "Glob" else reason
+        why = None if grep else check(tool_input, data.get("cwd"))
         capped = capped_grep(tool_input) if grep else None
     except Exception:
         return 0

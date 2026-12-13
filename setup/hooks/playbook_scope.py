@@ -27,6 +27,15 @@ KOREAN = (
     + r"|(?:프로덕션|상용|배포|출시)\S*\s*(?:수준|준비|가능|레벨|급|되게|할\s*수\s*있게).{0,12}?(?:만들|해\s*[줘주]|바꿔)"
     + r"|^" + FILLER + r"(?:좋게|완벽하게|깔끔하게|예쁘게)\s*(?:좀\s*)?(?:만들어|바꿔|해\s*[줘주]|" + ACT + ")")
 
+# Nothing but "this / here" and a verb, or a feature to add with no file or detail.
+PLEASE = r"(?:\s*(?:줘|주세요|줄래|주라))?[\s.,!?~ㅠㅜ]*$"
+ADD = r"(?:(?:추가|구현)\s*(?:좀\s*)?(?:해|부탁해?)|(?:넣어|붙여|만들어))"
+LEADIN = r"^(?:(?:제발|그냥|이제|좀|혹시)\s*)*"
+KOREAN += (
+    "|" + LEADIN + r"(?:이거|이것|저거|여기|이\s?부분|이쪽)(?:을|를|는|도)?\s*(?:좀\s*)?" + ACT + PLEASE
+    + "|" + LEADIN + r"(?:여기|이거|이\s?(?:앱|프로젝트|사이트|코드|화면|페이지))(?:에|에다|에다가|에도)\s.{1,20}?" + ADD + PLEASE
+    + "|" + LEADIN + r"(?:[가-힣A-Za-z]{1,8}\s){0,2}기능(?:을|도|\s좀)?\s*(?:좀\s*)?" + ADD + PLEASE)
+
 VERB = r"(?:fix|clean(?:\s|-)?up|clean|refactor|improve|rewrite|optimi[sz]e|update|polish|tidy(?:\s+up)?|overhaul|moderni[sz]e|debug|solve|resolve)"
 END = r"(?=\s*(?:$|[.,!?;]|and\b|so\b|please\b|for me\b))"
 LEAD = r"^(?:(?:please|pls|can you|could you|just|hey)[\s,]+)*"
@@ -39,7 +48,11 @@ ENGLISH = (
     r"|\bmake (?:it|this|everything|(?:the|my|this) (?:code|app|project|site|website)) (?:(?:more )?production[- ]ready"
     r"|(?:better|work|perfect|clean(?:er)?|nicer|faster)" + END + r")"
     r"|^(?:why )?(?:(?:it|this|the app|something) (?:is )?(?:doesn'?t work|isn'?t working|not working|broken)|nothing works)"
-    r".{0,15}?\bfix\b")
+    r".{0,15}?\bfix\b"
+    r"|" + LEAD + r"(?:fix|change|update|edit|tweak) this(?: a (?:bit|little))?(?: please)?[\s.!?]*$"
+    r"|" + LEAD + r"add (?:(?:a|an|some|the|new) )*(?:\w+ )?(?:feature|functionality)"
+    r"(?: (?:here|to (?:this|it|(?:the|my) app)))?(?: please)?[\s.!?]*$"
+    r"|" + LEAD + r"add (?:\w+ ){0,3}(?:here|to this)(?: please)?[\s.!?]*$")
 VAGUE = re.compile(KOREAN + "|" + ENGLISH, re.I)
 
 # The request already says where to look: a file, path, identifier, line number or error text.

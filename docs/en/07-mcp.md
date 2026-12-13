@@ -20,7 +20,7 @@ claude mcp add --scope project --transport stdio db -- npx -y @bytebase/dbhub
 ```
 - `claude mcp list` / `get <name>` / `remove <name>`; `/mcp` in a session shows status and handles OAuth.
 
-**Cost** MCP tools are deferred by default and loaded when needed (tool search), so an idle server costs little. Output is capped by `MAX_MCP_OUTPUT_TOKENS` (default 25,000; the installer sets 12,000, [13](13-install.md)); text over 50,000 characters is saved to a file instead.
+**Cost** MCP tools are deferred by default and loaded when needed (tool search), so an idle server costs little. Output is capped by `MAX_MCP_OUTPUT_TOKENS` (default 25,000; the installer sets 12,000, [13](13-install.md); a plugin cannot set it, so with the plugin ask for few rows and fields); text over 50,000 characters is saved to a file instead.
 
 **Safety**
 - Only connect servers you trust; a server runs with your access. Project servers from `.mcp.json` need approval in interactive sessions.

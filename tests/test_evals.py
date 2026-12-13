@@ -52,6 +52,22 @@ class EvalTasks(unittest.TestCase):
             self.assertFalse(passes(folder, False), task["id"] + " already passes")
             self.assertTrue(passes(folder, True), task["id"] + " solution fails")
 
+    def test_multi_file_scenarios_need_several_files(self):
+        """L2/L3 scenarios must be real multi-part work, and the prompt must not give the answer away."""
+        lines = (EVALS / "scenarios.jsonl").read_text(encoding="utf-8").splitlines()
+        tasks = {t["id"]: t for t in map(json.loads, lines)}
+        for name in ("l2-checkout", "l3-reserve", "l3-refund"):
+            solution = EVALS / name / "solution"
+            files = [p for p in solution.glob("*.py")]
+            self.assertGreaterEqual(len(files), 2, name)
+            for path in files:  # every solved file is needed: without it the hidden test fails
+                with tempfile.TemporaryDirectory() as temp:
+                    partial = Path(temp) / name
+                    shutil.copytree(EVALS / name, partial)
+                    (partial / "solution" / path.name).unlink()
+                    self.assertFalse(passes(partial, True), "%s passes without %s" % (name, path.name))
+            self.assertNotIn("hidden", tasks[name]["prompt"].lower())
+
     def test_scenarios_are_fair(self):
         lines = (EVALS / "scenarios.jsonl").read_text(encoding="utf-8").splitlines()
         for task in map(json.loads, lines):

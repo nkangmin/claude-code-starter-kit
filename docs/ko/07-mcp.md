@@ -20,7 +20,7 @@ claude mcp add --scope project --transport stdio db -- npx -y @bytebase/dbhub
 ```
 - `claude mcp list` / `get <name>` / `remove <name>`. 세션 안의 `/mcp`는 상태를 보여주고 OAuth를 처리한다.
 
-**비용** MCP 도구는 기본적으로 미뤄 두었다가 필요할 때 불러온다(tool search). 그래서 쓰지 않는 서버는 비용이 작다. 출력은 `MAX_MCP_OUTPUT_TOKENS`로 제한된다(기본 25,000, 설치기는 12,000으로 정함, [13](13-install.md)). 50,000자가 넘는 텍스트는 대신 파일로 저장된다.
+**비용** MCP 도구는 기본적으로 미뤄 두었다가 필요할 때 불러온다(tool search). 그래서 쓰지 않는 서버는 비용이 작다. 출력은 `MAX_MCP_OUTPUT_TOKENS`로 제한된다(기본 25,000, 설치기는 12,000으로 정함, [13](13-install.md). 플러그인은 정할 수 없으니 플러그인만 쓰면 행과 필드를 적게 요청한다). 50,000자가 넘는 텍스트는 대신 파일로 저장된다.
 
 **안전**
 - 믿는 서버만 연결한다. 서버는 내 권한으로 돈다. `.mcp.json`의 프로젝트 서버는 대화형 세션에서 승인이 필요하다.

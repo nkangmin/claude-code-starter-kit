@@ -25,6 +25,8 @@ Size comes from uncertainty, coupling, blast radius and cost against benefit (fi
 - `opus` is used only for `architect` and `reviewer` on high-risk work (the L3 areas above or architecture boundaries).
 - Each parallel `implementer` gets an owned-file matrix, a do-not-touch list and a verify command. Coupled files and shared interfaces have one owner.
 - Replies use only five keys: `STATUS`, `OWNED_FILES`, `FACTS/DIFF_SUMMARY`, `TEST_RESULT`, `OPEN_RISKS/NEXT`.
+- A coupled edit stays with one agent from search to test. Paths and line ranges already found are handed over, so nothing is read twice.
+- MCP and web results stay in context on every later turn: ask for few rows and fields, and when a payload may be large have a subagent fetch it and return only the answer (a plugin cannot set `MAX_MCP_OUTPUT_TOKENS`; `install.py` does).
 - Reply lengths are instructions. Claude Code has no per-agent output token field, so the enforced limit is the turn count.
 - On failure `debugger` works from the failure log and related code only. The same part failing twice escalates (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, it stops and asks. Escalations and open risks go in `PLAN.md`, or `PROGRESS.md` without a plan.
 - A subagent cannot wait for your approval, so `chief-orchestrator` run as a subagent returns `NEEDS_APPROVAL` with the plan.

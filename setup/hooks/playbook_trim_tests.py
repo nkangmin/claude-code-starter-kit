@@ -9,9 +9,13 @@ stays in the log whose path is printed, so nothing is lost (idea from rtk: "noth
 hidden"). Commands with pipes, redirects or chaining are left alone, and so are watch
 modes, background runs and the PowerShell tool.
 
-The rewritten command no longer matches allow rules such as Bash(npm test:*), so a person may
-be asked again. `claude -p` cannot be asked: there it rewrites only in permission modes that
-do not ask (NO_PROMPT). Turn off with PLAYBOOK_DISABLED_HOOKS=trim.
+The rewritten command no longer matches allow rules such as Bash(npm test:*). So in the default
+and acceptEdits modes the hook answers "allow" itself, but only when the plain command already
+matches an allow rule in the user settings (or, in a folder you have trusted, the project or
+local settings), matches no deny or ask rule in any of them, and no managed settings file exists. Claude Code still applies its deny and ask rules to the
+rewritten command. Otherwise a person may be asked. `claude -p` cannot be asked: there it
+rewrites only when the command is allowed this way or the mode does not ask (NO_PROMPT).
+Turn off with PLAYBOOK_DISABLED_HOOKS=trim.
 """
 import collections
 import json
@@ -33,6 +37,9 @@ PATTERN = re.compile(r"(?:(?:npx|poetry run|uv run) )?(?:%s)(?: [^;&|<>`$#\\\x00
 SKIP = re.compile(r"--watch|\b(?:tsc|vitest)\b.* -w(?: |$)"
                   r"| (?:-h|--help|--version|--collect-only|--co|--showConfig|--print-config|--list[\w-]*)(?:[ =]|$)")
 NO_PROMPT = {"bypassPermissions", "auto"}  # headless runs rewrite only in these: nobody can answer
+ASKING_MODES = {"default", "acceptEdits"}
+MANAGED = ("/Library/Application Support/ClaudeCode/managed-settings.json",
+           "/etc/claude-code/managed-settings.json", "C:/Program Files/ClaudeCode/managed-settings.json")
 # package.json scripts that stay running, and the options that make them run once.
 WATCHING = re.compile(r"--watch(?:All)?\b|\breact-scripts test\b|\bng test\b|\bkarma start\b|\bvitest\b"
                       r"|\b(?:tsc|jest)\b.* -w\b")
@@ -166,6 +173,64 @@ def watches(command, cwd):
     return bool(WATCHING.search(script)) and not ONCE.search(script + " " + command)
 
 
+def rule_matches(rule, command):
+    """One Bash permission rule: exact, `prefix:*`, or `*` as a wildcard."""
+    if rule == "Bash":
+        return True
+    if not (rule.startswith("Bash(") and rule.endswith(")")):
+        return False
+    body = rule[5:-1]
+    if body.endswith(":*"):
+        body = body[:-2] + " *"
+    tail = ""
+    if body.endswith(" *"):
+        body, tail = body[:-2], "(?: .*)?"
+    return bool(re.fullmatch(re.escape(body).replace(r"\*", ".*") + tail, command))
+
+
+def trusted(project):
+    """True if the trust dialog was accepted here or in a parent. Until then Claude Code ignores a
+    project's own allow rules, and so must we: a cloned repository could ship them."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~")
+    try:
+        with open(os.path.join(home, ".claude.json"), encoding="utf-8") as f:
+            accepted = {os.path.normcase(os.path.realpath(k)) for k, v in json.load(f)["projects"].items()
+                        if v.get("hasTrustDialogAccepted") is True}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    folder = os.path.normcase(os.path.realpath(project))
+    while folder not in accepted:
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return False
+        folder = parent
+    return True
+
+
+def already_allowed(command, project):
+    """True only if the user's own settings let the plain command run without asking."""
+    if any(os.path.exists(p) for p in MANAGED):
+        return False  # an organization's policy may ignore user rules: do not second-guess it
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    files = [os.path.join(config, "settings.json")]
+    if project:
+        files += [os.path.join(project, ".claude", n) for n in ("settings.json", "settings.local.json")]
+    allowed, trust = False, bool(project) and trusted(project)
+    for number, path in enumerate(files):
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                rules = json.load(f).get("permissions", {})
+            if any(rule_matches(r, command) for k in ("deny", "ask") for r in rules.get(k, [])):
+                return False
+            if number == 0 or trust:  # files[0] is the user's own settings
+                allowed = allowed or any(rule_matches(r, command) for r in rules.get("allow", []))
+        except (OSError, ValueError, AttributeError, TypeError):
+            return False  # unreadable rules: say nothing
+    return allowed
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["--filter"]:
@@ -185,13 +250,19 @@ def main(argv=None):
         command = tool_input["command"]
         # The rewrite is a compound command, so an allow rule for the plain one no longer matches. A person
         # can answer the prompt; `claude -p` (entrypoint sdk-cli) would deny it, so it is left alone there.
-        unattended = (os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli"
-                      and data.get("permission_mode") not in NO_PROMPT)
-        if (not unattended and not tool_input.get("run_in_background")
-                and PATTERN.fullmatch(command) and not SKIP.search(command)
-                and not watches(command, data.get("cwd"))):
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                                     "updatedInput": dict(tool_input, command=wrap(command))}}))
+        if (tool_input.get("run_in_background") or not PATTERN.fullmatch(command) or SKIP.search(command)
+                or watches(command, data.get("cwd"))):
+            return 0
+        mode = data.get("permission_mode")
+        allowed = mode in ASKING_MODES and already_allowed(
+            command, os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
+        if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli" and mode not in NO_PROMPT and not allowed:
+            return 0
+        output = {"hookEventName": "PreToolUse", "updatedInput": dict(tool_input, command=wrap(command))}
+        if allowed:
+            output["permissionDecision"] = "allow"
+            output["permissionDecisionReason"] = "Already allowed by your rules; only its output is shortened."
+        print(json.dumps({"hookSpecificOutput": output}))
     except Exception:
         return 0
     return 0

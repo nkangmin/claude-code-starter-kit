@@ -11,7 +11,7 @@ python3 "${CLAUDE_SKILL_DIR}/scan.py" --coach on || python "${CLAUDE_SKILL_DIR}/
 ```
 Then answer in the user's language (Korean if they write Korean, or if unsure ask), in everyday words, at most 25 lines:
 1. **This project** what it is and how it is organized, 2-3 lines.
-2. **Safety check** each scan warning in plain words with its `next` step, asking one yes per step. Change nothing without a yes.
+2. **Safety check** each scan warning in plain words with its `next` step (tracked secrets first), asking one yes per step. Change nothing without a yes, and do only the step approved. If the permission mode is `default`, you may offer `acceptEdits` (file edits run without asking, commands still ask, the command guard stays on) in `.claude/settings.local.json`; never suggest `bypassPermissions`.
 3. **Try one of these** three prompts built from real files in the scan: one question (explain), one small fix with a check, one plan-first task.
 4. **Controls** `Esc` stop what is running · `/plan` plan before changing · `/rewind` go back to before a change · `/handoff` save notes · `/clear` start fresh (after /handoff).
 If this is an ML project, add two lines within the limit: a Hugging Face connector or plugin, when connected, lets `/hf-models` search the Hub; keep `HF_TOKEN` in an environment variable, never in chat, code or a committed file.

@@ -21,7 +21,11 @@ RULES = """Playbook rules (project instructions win over these). Reply in the us
   L2 several files: scout (haiku) to locate, short plan, implement, tests decide, no LLM review.
   L3 design, large refactor, or auth/payment/data/concurrency: ask up to 3 questions or write PLAN.md
      and wait for approval; separate files per implementer; debugger on failure; reviewer at the end.
-- Use as few subagents as the job needs, and always pass the model."""
+- Use as few subagents as the job needs, and always pass the model. Coupled edits stay with one agent;
+  pass paths and line ranges so nothing is read twice. Replies hold only STATUS, OWNED_FILES,
+  FACTS/DIFF_SUMMARY, TEST_RESULT, OPEN_RISKS/NEXT.
+- MCP results can be bulky and are reread every turn: request limits and filters, or let a subagent
+  digest them."""
 COACH = ("Coach mode (the user is a beginner; reply in their language): after each change say in plain "
          "words what changed, how to check it and what to do next, and explain any jargon.")
 

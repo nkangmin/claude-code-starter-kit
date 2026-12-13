@@ -34,7 +34,7 @@ EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("PreToolUse", "Bash", "Bash", HOOKS[1]),
           ("PostToolUseFailure", "Bash", "Bash", HOOKS[2]),
           ("SessionStart", "compact", "compact", HOOKS[3]),
-          ("PreToolUse", "Read|Grep", "Read|Grep", HOOKS[5]),
+          ("PreToolUse", "Read|Grep|Glob", "Read|Grep|Glob", HOOKS[5]),
           ("UserPromptSubmit", None, None, HOOKS[6]),
           ("UserPromptSubmit", None, None, HOOKS[7]),
           # adds coach mode; its rules stay silent because CLAUDE.md already has them

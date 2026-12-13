@@ -80,7 +80,7 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 | [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, chief-orchestrator, scout, architect, implementer, debugger, reviewer, web-reader and guide agents ([22](docs/en/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models) skills |
 | [templates/agent-pipeline](templates/agent-pipeline) | Multi-agent pipelines: role agents, code veto, JSON handoff, unattended runs |
 | [tools/](tools) | Measure and check: token report, guard replay, session replay, eval runner, docs checker |
-| [evals/](evals) | 9 small coding tasks (5 hard) with hidden tests, plus 3 onboarding, L1 and L3 [scenarios](evals/README.md), for comparing setups |
+| [evals/](evals) | 9 small coding tasks (5 hard) with hidden tests, plus 5 onboarding, L1, L2 and L3 [scenarios](evals/README.md), for comparing setups |
 | [docs/en](docs/en), [docs/ko](docs/ko) | The guide, in English and Korean |
 | [tests/](tests) | Unit tests for all of the above |
 
@@ -147,7 +147,7 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 
 ## Caveats
 - Measured on one machine unless stated. The quality effect of the rules and hooks is not proven yet; [evals/](evals) is the start of that.
-- Claude Code itself was run on macOS only; Windows and Linux are covered by unit tests in CI.
+- Claude Code itself was run on macOS only; Windows and Linux are covered only by unit tests in CI, which runs after a push; the latest changes have not run there yet.
 - CLI flags and settings change between versions. `python3 tools/check_docs.py` checks the docs against your installed `claude --help`.
 
 ## Contributing

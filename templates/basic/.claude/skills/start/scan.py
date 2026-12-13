@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Print a short summary of a project for /start. Secret files are never opened and no
-project file is changed. `--coach on|off` saves coach mode in the Claude config folder."""
+project file is changed (git is only asked which files it tracks). `--coach on|off` saves
+coach mode in the Claude config folder."""
 import json
 import os
 import re
+import shlex
+import subprocess
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -71,6 +74,28 @@ def ignored(root, relative):
     return hit
 
 
+def tracked_secrets(root):
+    """Secret files git already tracks; .gitignore does nothing for those. [] without git."""
+    try:
+        # fsmonitor off: a repository's own config must not get to run a program here
+        out = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), "ls-files", "-z"],
+                             capture_output=True, check=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [p for p in out.decode("utf-8", "replace").split("\0")
+            if p and p.isprintable() and secret(p.rsplit("/", 1)[-1])]
+
+
+def default_mode(root, config):
+    for settings in (root / ".claude" / "settings.local.json", root / ".claude" / "settings.json",
+                     config / "settings.json"):
+        try:
+            return str(json.loads(text(settings))["permissions"]["defaultMode"])
+        except (ValueError, KeyError, TypeError):
+            pass
+    return "default"
+
+
 def scan(root, home=None):
     root = Path(root)
     config = Path(home) / ".claude" if home else config_dir()
@@ -97,13 +122,22 @@ def scan(root, home=None):
     lines = ["stack: " + ("; ".join(stacks) or "not detected"),
              "folders: " + (", ".join(p.name for p in top if p.is_dir() and not p.name.startswith("."))[:200] or "none"),
              "files: " + (", ".join(p.name for p in top if p.is_file() and not secret(p.name))[:300] or "none"),
-             "CLAUDE.md: " + ("present" if has_claude_md else "MISSING")]
+             "CLAUDE.md: " + ("present" if has_claude_md else "MISSING"),
+             "permission mode: " + default_mode(root, config)]
     if secrets:
         lines.append("secret files: " + ", ".join(secrets[:5]))
 
     def warn(problem, step):
         lines.extend(["WARNING: " + problem, "  next (after one yes): " + step])
 
+    tracked = tracked_secrets(root)
+    if tracked:
+        warn("git already tracks secret files: " + ", ".join(tracked[:5]),
+             "git rm --cached -- %s (the file stays on disk), list it in .gitignore, commit; older commits "
+             "still hold it, so replace those keys" % " ".join(shlex.quote(p) for p in tracked[:5]))
+    if default_mode(root, config) == "bypassPermissions":
+        warn("permission mode bypassPermissions runs commands without asking",
+             'set permissions.defaultMode to "acceptEdits" in .claude/settings.local.json')
     env = [s for s in secrets if os.path.basename(s).lower().startswith(".env")]
     exposed = [s for s in env if not any(fnmatchcase(os.path.basename(s), p) for p in denied)]
     if exposed:

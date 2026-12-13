@@ -95,7 +95,7 @@ class Installer(unittest.TestCase):
             run(self.dir, "--apply")
             settings = read(self.dir / "settings.json")
             groups = settings["hooks"]["PreToolUse"][1:]
-            self.assertEqual([g["matcher"] for g in groups], ["Bash|PowerShell", "Bash", "Read|Grep"])
+            self.assertEqual([g["matcher"] for g in groups], ["Bash|PowerShell", "Bash", "Read|Grep|Glob"])
             for group in groups:
                 handler = group["hooks"][0]
                 self.assertEqual(handler["command"], Path(sys.executable).as_posix())

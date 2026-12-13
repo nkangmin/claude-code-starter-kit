@@ -25,6 +25,8 @@
 - `opus`는 위험이 큰 작업(위 L3 영역이나 아키텍처 경계)의 `architect`, `reviewer`에만 쓴다.
 - 병렬 `implementer`마다 맡은 파일 표, 건드리면 안 되는 목록, 확인 명령을 준다. 얽힌 파일과 공유 인터페이스는 한 담당이 맡는다.
 - 답은 `STATUS`, `OWNED_FILES`, `FACTS/DIFF_SUMMARY`, `TEST_RESULT`, `OPEN_RISKS/NEXT` 다섯 키로만 한다.
+- 얽힌 수정은 검색부터 테스트까지 한 에이전트가 맡는다. 찾은 경로와 줄 범위를 넘겨 같은 것을 다시 읽지 않는다.
+- MCP와 웹 결과는 뒤의 모든 턴에 남는다. 행과 필드를 적게 요청하고, 클 수 있으면 서브에이전트가 가져와 답만 돌려준다(플러그인은 `MAX_MCP_OUTPUT_TOKENS`를 정할 수 없고 `install.py`가 정한다).
 - 답 길이는 지시문으로 정한 것이다. Claude Code에는 에이전트별 출력 토큰 제한 필드가 없어서 강제되는 것은 최대 턴 수다.
 - 실패는 `debugger`가 실패 로그와 관련 코드만 보고 원인을 찾는다. 같은 부분이 두 번 실패하면 올린다(haiku → sonnet, sonnet → opus `architect`/`reviewer` 진단). 그래도 실패하면 멈추고 묻는다. 상향 이력과 남은 위험은 `PLAN.md`에, 계획이 없으면 `PROGRESS.md`에 적는다.
 - 서브에이전트는 사용자 승인을 기다릴 수 없어서, `chief-orchestrator`를 서브에이전트로 부르면 `NEEDS_APPROVAL`과 계획을 돌려준다.

@@ -80,7 +80,7 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 최고조율·탐색·설계·구현·디버깅·리뷰·웹 읽기·안내 에이전트([22](docs/ko/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기) 스킬 |
 | [templates/agent-pipeline](templates/agent-pipeline) | 멀티에이전트 파이프라인: 역할 에이전트, 코드 거부권, JSON 인계, 무인 실행 |
 | [tools/](tools) | 측정과 확인: 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 문서 검사 |
-| [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개)와 온보딩·L1·L3 [시나리오](evals/README.md) 3개 |
+| [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개)와 온보딩·L1·L2·L3 [시나리오](evals/README.md) 5개 |
 | [docs/ko](docs/ko), [docs/en](docs/en) | 가이드, 한국어와 영어 |
 | [tests/](tests) | 위 전부의 단위 테스트 |
 
@@ -147,7 +147,7 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 
 ## 주의
 - 따로 적지 않으면 기기 한 대에서 측정했다. 규칙과 훅이 품질을 높인다는 것은 아직 증명되지 않았고, [evals/](evals)가 그 시작이다.
-- Claude Code 자체는 macOS에서만 돌려 봤다. Windows와 Linux는 CI의 단위 테스트로 덮는다.
+- Claude Code 자체는 macOS에서만 돌려 봤다. Windows와 Linux는 푸시 뒤에 도는 CI의 단위 테스트로만 덮으며, 최신 변경은 아직 거기서 돌지 않았다.
 - CLI 옵션과 설정은 버전마다 바뀐다. `python3 tools/check_docs.py`가 문서를 설치된 `claude --help`와 대조한다.
 - 영어판과 한국어판이 다르면 영어판이 기준이다.
 
