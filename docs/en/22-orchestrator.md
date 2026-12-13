@@ -43,4 +43,4 @@ For model, dataset and Space requests the levels above also do the following. Th
 | L3 | `architect` puts where it runs (local or API), disk and memory, Python/PyTorch/Transformers compatibility, license duties and the `trust_remote_code` risk in the design, then `implementer`, then `reviewer` |
 
 At every level: no weight download and no `trust_remote_code=True` without your OK, and `HF_TOKEN` is never asked for or written to a file.
-- To compare setups see the [eval scenarios](../../evals/README.md). Measured 2026-12-13 (12 tasks × 3, Sonnet): with the plugin 36/36 passed, +5% tokens, +3% cost; without it 34/36. Conditions and limits are on that page. The tasks are small, so this does not measure the value of the agent team.
+- To compare setups see the [eval scenarios](../../evals/README.md). Measured 2026-12-13 (14 tasks × 3, Sonnet): with the plugin 42/42 passed, +7% tokens, +3% cost; without it 41/42. Conditions and limits are on that page. The tasks are small, so this does not measure the value of the agent team.

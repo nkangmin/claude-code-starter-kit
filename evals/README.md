@@ -53,20 +53,20 @@ python3 tools/eval_run.py evals/scenarios.jsonl --run -k 3 --vanilla --out off.j
 
 ## 2.0.0 on/off (2026-12-13)
 
-Sonnet 5.5, headless, `--vanilla`, 3 trials of each of 12 tasks (3 scenarios, 9 tasks); "on" adds `--plugin-dir` with a copy of `setup/` taken before the Hugging Face rules.
+Sonnet 5.5, headless, `--vanilla`, 3 trials of each of 14 tasks (5 scenarios, 9 tasks); "on" adds `--plugin-dir` with a copy of `setup/`.
 
 | | off | on |
 |---|---|---|
-| trials passed | 34/36 | 36/36 |
-| tasks with pass@3 | 12/12 | 12/12 |
-| tasks with pass^3 | 11/12 | 12/12 |
-| mean tokens per trial | 141k | 148k (+5%) |
-| mean cost per trial | $0.123 | $0.126 (+3%) |
-| mean turns | 5.4 | 5.8 |
+| trials passed | 41/42 | 42/42 |
+| tasks with pass@3 | 14/14 | 14/14 |
+| tasks with pass^3 | 13/14 | 14/14 |
+| mean tokens per trial | 103k | 110k (+7%) |
+| mean cost per trial | $0.116 | $0.119 (+3%) |
+| mean turns | 6.2 | 6.4 |
 
 Read it with these limits:
-- The pass gap is two trials of `l1-discount`. One rule ("fix must satisfy the stated contract") was added after the kit failed that task in a pilot, so this is not an independent test of it.
-- `hard-expression-eval` had an unfair hidden check (the word "ast" in a docstring failed it). The check was fixed and the affected trials regraded; raw results were 31/36 off and 34/36 on.
-- In that copy the trim hook stayed off in headless default permission modes, so these numbers include no trim saving.
+- The pass gap is one trial of `l1-discount`. One rule ("fix must satisfy the stated contract") was added after the kit failed that task in a pilot, so this is not an independent test of it.
+- On that one-line fix the kit used more, not less: 93k tokens against 66k. On `vague-request` it used less (19k against 66k) by stopping after one turn.
+- The trim hook stays off in headless default permission modes without a matching allow rule in settings, so these numbers include no trim saving.
 - Hidden tests do not judge design or agent hand-offs, and passing workdirs were not kept.
 - Three trials on one machine: small differences in tokens and cost are within run-to-run noise.

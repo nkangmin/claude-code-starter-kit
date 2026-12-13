@@ -10,7 +10,7 @@ A tested setup and a short field guide for [Claude Code](https://code.claude.com
 - One command adds 12 short working rules, a Bash guard, test-output trimming and a few hooks to `~/.claude`, with a preview, `--check` and a clean undo ([13](docs/en/13-install.md)).
 - Hugging Face work follows the task size: license, `gated` and download size are checked before code, and weights or `trust_remote_code` wait for your OK ([22](docs/en/22-orchestrator.md)).
 - 22 short docs: the daily loop, CLAUDE.md, review, permissions, sessions, parallel work, MCP, tokens, then patterns for agent pipelines where code, not prompts, enforces the limits.
-- Measured on/off (version 1.x, 9 coding tasks × 3 trials, Sonnet, hidden tests): with the kit 27/27 passed, without it 24/27; 24% fewer tokens and 11% lower cost per trial ([13](docs/en/13-install.md#checked-and-not-checked)). Version 2.0.0 (12 tasks × 3): 36/36 against 34/36 passed, 5% more tokens and 3% more cost ([evals](evals/README.md)).
+- Measured on/off (version 1.x, 9 coding tasks × 3 trials, Sonnet, hidden tests): with the kit 27/27 passed, without it 24/27; 24% fewer tokens and 11% lower cost per trial ([13](docs/en/13-install.md#checked-and-not-checked)). Version 2.0.0 (14 tasks × 3): 42/42 against 41/42 passed, 7% more tokens and 3% more cost ([evals](evals/README.md)).
 - Numbers appear only where they were measured, with the method ([20](docs/en/20-evidence.md)). Tests, a docs checker and install/uninstall run in CI on macOS, Windows and Linux.
 
 ```mermaid
