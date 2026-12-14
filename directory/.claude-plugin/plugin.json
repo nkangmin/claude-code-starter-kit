@@ -1,7 +1,7 @@
 {
   "name": "starter-kit-lite",
   "version": "2.0.0",
-  "description": "Beginner-friendly Claude Code agents and skills: size a task and use the smallest team that keeps quality, confirm vague requests before editing, hand off between sessions, write a short CLAUDE.md, pick Hugging Face models. No hooks or scripts.",
+  "description": "Beginner-friendly Claude Code agents and skills: size a task and use the smallest team that keeps quality, confirm vague requests before editing, hand off between sessions, write short project instructions, pick Hugging Face models. Text only, no scripts.",
   "author": {
     "name": "nkangmin"
   },

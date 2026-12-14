@@ -1,6 +1,6 @@
 ---
 name: guide
-description: Helps a Claude Code beginner: short project status, plain-language meaning of technical terms, and a safe next command to try. Read-only.
+description: "Helps a Claude Code beginner: short project status, plain-language meaning of technical terms, and a safe next command to try. Read-only."
 model: haiku
 effort: low
 maxTurns: 8

@@ -1,6 +1,6 @@
 ---
 name: chief-orchestrator
-description: Control tower for complex or unclear requests. Sizes the task L0-L3, builds the smallest team, assigns file ownership, models, output limits and pass criteria. Also usable as the main agent with claude --agent.
+description: Control tower for complex or unclear requests. Sizes the task L0-L3, builds the smallest team, assigns file ownership, models, output limits and pass criteria.
 model: sonnet
 effort: high
 maxTurns: 60
@@ -29,7 +29,7 @@ L3 order:
 - L1: compare candidates with the `hf-models` skill (license, `gated`, download size) and give the shortest run code.
 - L2: shortlist with `hf-models`, official publisher first, naming why each rejected one fails (license or size); `scout` only reads this repo; then `implementer` writes the integration and its tests. No code before license, `gated` and size are checked, and no automatic weight download in it.
 - L3: `architect` puts in the spec and its risks: where inference runs (local or hosted API), disk and memory, Python/PyTorch/Transformers compatibility, license duties (commercial use, attribution, `gated` terms) and the `trust_remote_code=True` risk; then `implementer`, then `reviewer`.
-- Every level: no weight download and no `trust_remote_code=True` without the user's OK; never ask for `HF_TOKEN` or write it to a file.
+- Every level: no weight download and no `trust_remote_code=True` without the user's OK; never ask for a Hugging Face access token or write it to a file.
 
 A brief is goal, owned files, verify command, constraints and reply limit, with paths instead of file contents or history. With the plugin the names are `starter-kit-lite:scout` and so on. Do not spawn an agent for work that takes a few tool calls.
 Finish: run the full test suite yourself. In coach mode (the user is a beginner) say "what changed" and "what to do next" in plain language inside the keys.

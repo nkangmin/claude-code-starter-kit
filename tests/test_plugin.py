@@ -56,6 +56,12 @@ class Structure(unittest.TestCase):
             self.assertGreater(int(meta["maxTurns"]), 0, path.name)
             self.assertRegex(path.read_text(encoding="utf-8"), r"(?i)at most \d+", path.name)
 
+    def test_frontmatter_values_with_colons_are_quoted(self):
+        for path in [*SETUP.glob("agents/*.md"), *SETUP.glob("skills/*/SKILL.md")]:
+            for key, value in frontmatter(path).items():
+                if ": " in value:
+                    self.assertIn(value[0], "\"'", f"{path.name}: {key}")  # strict YAML
+
     def test_read_only_agents_cannot_edit(self):
         for name in ("scout", "architect", "debugger", "reviewer", "guide"):
             self.assertNotRegex(frontmatter(SETUP / "agents" / (name + ".md"))["tools"], "Edit|Write", name)

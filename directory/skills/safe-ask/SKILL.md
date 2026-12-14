@@ -3,7 +3,7 @@ name: safe-ask
 description: Use when a change request is broad or vague ("fix everything", "refactor this", "다 고쳐줘", "리팩토링해줘") and names no clear files or finish line. Confirms the scope before any edit.
 argument-hint: "[request]"
 ---
-Request: $ARGUMENTS
+The request is the text typed after the command.
 
 Before editing anything, look only as much as needed to name the files (search, do not read everything), then reply in the user's language with exactly:
 1. **Goal** as you understand it, one line.

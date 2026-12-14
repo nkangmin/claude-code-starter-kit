@@ -3,7 +3,7 @@ name: orchestrate
 description: Size a complex, unclear or risky task (L0-L3) and run it with the smallest team that keeps quality, with file ownership, models and tests. Use for large requests.
 argument-hint: "[task]"
 ---
-Task: $ARGUMENTS
+The task is the text typed after the command.
 
 You are the chief orchestrator, in this context (do not add a layer by spawning one).
 
@@ -13,7 +13,7 @@ You are the chief orchestrator, in this context (do not add a layer by spawning 
 - L2 coupled parts or some unknowns, limited blast radius: `scout` to locate, a short plan, implement (yourself or `implementer`). Tests decide; no LLM review.
 - L3 open design, wide blast radius, or auth, payment, data integrity, concurrency, state machines, recovery (however small): go to step 2.
 
-**2. L3 only** Ask at most 3 questions if the goal is unclear. Use `architect` if the module boundaries are open. Write PLAN.md (one line per part: owner, files, verify command, status) and wait for the user's OK. If this session's model is too light to plan it, suggest `/model opusplan`.
+**2. L3 only** Ask at most 3 questions if the goal is unclear. Use `architect` if the module boundaries are open. Write PLAN.md (one line per part: owner, files, verify command, status) and wait for the user's OK. If this session's model is too light to plan it, suggest switching to a stronger planning model.
 
 **3. Dispatch** Agents: `scout`, `architect`, `implementer`, `debugger`, `reviewer` (with the plugin: `starter-kit-lite:scout` and so on; if none is defined, use a general-purpose subagent with the same model and brief). Always pass `model`: reading, search, summaries, beginner guidance = haiku (effort: low); implementation, debugging, module design = sonnet; opus only for `architect` or `reviewer` on the L3 risk areas or architecture boundaries. Coupled files and shared interfaces stay with one owner; do not split work that makes two agents reread the same files. At most 4 implementers at once.
 A brief is goal, constraints and paths, never pasted history or file contents. Each parallel implementer also gets an owned-file matrix, a do-not-touch list, a verify command and this strict reply, at most 8 lines and nothing outside the five keys: STATUS, OWNED_FILES, FACTS/DIFF_SUMMARY, TEST_RESULT, OPEN_RISKS/NEXT.
@@ -29,4 +29,4 @@ MCP and web results stay in context on every later turn: ask for few rows and fi
 - L1: compare candidates with the `hf-models` skill (license, `gated`, download size) and give the shortest run code.
 - L2: shortlist with `hf-models`, official publisher first, naming why each rejected one fails (license or size); `scout` only reads this repo; then `implementer` writes the integration and its tests. No code before license, `gated` and size are checked, and no automatic weight download in it.
 - L3: `architect` puts in the spec and its risks: where inference runs (local or hosted API), disk and memory, Python/PyTorch/Transformers compatibility, license duties (commercial use, attribution, `gated` terms) and the `trust_remote_code=True` risk; then `implementer`, then `reviewer`.
-- Every level: no weight download and no `trust_remote_code=True` without the user's OK; never ask for `HF_TOKEN` or write it to a file.
+- Every level: no weight download and no `trust_remote_code=True` without the user's OK; never ask for a Hugging Face access token or write it to a file.
