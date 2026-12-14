@@ -3,6 +3,7 @@
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
 ## Unreleased
+- **starter-kit-lite:** new `/idea`, `/fix` and `/check` skills; the listing README has examples, troubleshooting and support. Both plugins are 2.1.0.
 - **Hugging Face L2:** no code before license, `gated` and size are checked (with a `WebFetch` fallback when `curl` is refused), and the integration must not download weights on its own.
 - **Trim hook:** also stops auto-allowing when it finds `managed-settings.d/`, a per-user MDM plist, a Windows policy registry value (HKLM or HKCU) or the server-managed cache `remote-settings.json`. A server policy not cached yet, a gateway and the registry seen from WSL are still not detected.
 - **starter-kit-lite:** a Markdown-only edition in `directory/`, with no hooks or scripts, submitted to the Claude plugin directory.

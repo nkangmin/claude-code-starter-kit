@@ -13,7 +13,7 @@
     {
       "name": "starter-kit-lite",
       "source": "./directory",
-      "description": "Beginner-friendly Claude Code agents and skills: size a task and use the smallest team that keeps quality, confirm vague requests before editing, hand off between sessions, write short project instructions, pick Hugging Face models. Text only, no scripts."
+      "description": "Beginner-friendly Claude Code agents and skills: plan a rough idea, fix errors, check changes before saving, size a task for the smallest team, confirm vague requests, hand off between sessions, write short project instructions, pick Hugging Face models. Text only, no scripts."
     }
   ]
 }
