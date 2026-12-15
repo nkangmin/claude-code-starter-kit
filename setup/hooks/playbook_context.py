@@ -11,13 +11,15 @@ Above FIRST the note also gives N*, an estimated number of replies between reset
 (playbook_math.optimal_reset_turns, growth measured in this session). From ROT_FIRST
 up to FIRST, one early warning when much of the context is noise: noise is the text
 of failed tool results and of results over BIG_RESULT characters, signal is the text
-of the other tool results.
+of the other tool results. Three or more failures in a row get different advice: a
+summary would carry the wrong attempts over, so start fresh instead of /compact.
 """
 import json
 import os
 import sys
 
 from playbook_math import context_health, cumulative_cost, optimal_reset_turns
+from playbook_state import state_dir, state_key
 
 
 def _number(name, default):
@@ -34,7 +36,6 @@ STEP = _number("PLAYBOOK_CONTEXT_STEP", 50000)
 HANDOFF_COST = _number("PLAYBOOK_HANDOFF_COST", 600000)
 ROT_FIRST = 40000
 BIG_RESULT = 8000  # characters; a tool result longer than this counts as noise
-STATE_DIR = os.environ.get("PLAYBOOK_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".claude", "playbook-state")
 
 
 def context_tokens(lines):
@@ -159,13 +160,20 @@ def rot_note(size, stats, prompt):
     if not health["rot_warning"]:
         return None
     k = size // 1000
+    korean = any("\uac00" <= c <= "\ud7a3" for c in prompt)
+    stuck = stats["fail_streak"] >= 3
     text = ("Context is about %dk tokens and already noisy (estimate: %.0f dB signal to noise, %d failures in a "
-            "row, %d repeat reads). Send long or failing work to a subagent, or ask the user to /compact. Say "
-            "anything meant for the user in their language."
-            % (k, health["snr_db"], stats["fail_streak"], stats["repeats"]))
-    if any("\uac00" <= c <= "\ud7a3" for c in prompt):
-        return text, "대화(약 %dk 토큰)에 실패 출력과 긴 결과가 쌓였습니다. /compact 를 권합니다." % k
-    return text, "This conversation (about %dk tokens) is filling with failed and long output. Consider /compact." % k
+            "row, %d repeat reads). %s Say anything meant for the user in their language."
+            % (k, health["snr_db"], stats["fail_streak"], stats["repeats"],
+               "Not /compact: ask the user to /handoff then /clear, or use a fresh debugger subagent." if stuck else
+               "Ask the user to /compact, or give bulky output to a subagent."))
+    if stuck:
+        said = ("대화(약 %dk 토큰)에서 실패가 이어집니다. /compact 말고 /handoff 다음 /clear 를 권합니다." if korean else
+                "Failures keep repeating (about %dk tokens). Not /compact: run /handoff, then /clear.")
+    else:
+        said = ("대화(약 %dk 토큰)에 긴 결과가 쌓였습니다. /compact 를 권합니다." if korean else
+                "This conversation (about %dk tokens) is filling with bulky output. Consider /compact.")
+    return text, said % k
 
 
 # (note for Claude, Korean line, English line); tiers are FIRST, FIRST+STEP, FIRST+2*STEP and up.
@@ -233,7 +241,7 @@ def main():
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())
-        session = "".join(c for c in str(data.get("session_id") or "") if c.isalnum() or c == "-")
+        session = state_key(data.get("session_id"))
         if not session:
             return 0
         with open(data["transcript_path"], encoding="utf-8", errors="ignore") as f:
@@ -248,8 +256,9 @@ def main():
                 pass
         stats = session_stats(items)
         prompt = str(data.get("prompt") or "")
-        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)  # per user, not a shared /tmp
-        state = os.path.join(STATE_DIR, "context-" + session)
+        folder = state_dir()
+        os.makedirs(folder, mode=0o700, exist_ok=True)  # per user, not a shared /tmp
+        state = os.path.join(folder, "context-" + session)
         try:
             reported = int(open(state).read())
         except (OSError, ValueError):
@@ -259,7 +268,7 @@ def main():
             with open(state, "w") as f:
                 f.write(str(level))
         said = user_message(size, prompt) if text else None
-        rot_path = os.path.join(STATE_DIR, "rot-" + session)
+        rot_path = os.path.join(folder, "rot-" + session)
         warning = rot_note(size, stats, prompt)
         if rot_state(rot_path, size, False):
             warning = None  # already said, and the context has not shrunk since

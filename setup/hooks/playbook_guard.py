@@ -147,6 +147,14 @@ WHY = {
         "Tokens and passwords in the environment would be shown to the AI and saved in the chat record.",
         "환경 변수의 토큰과 비밀번호가 AI에게 전달되고 대화 기록에 남을 수 있습니다.",
         "Can you check only the one variable, without its value?", "값 없이 필요한 변수 하나만 확인해 줘"),
+    "printing a secret variable": (
+        "The value of a token or password would be shown to the AI and saved in the chat record.",
+        "토큰이나 비밀번호 값이 AI에게 전달되고 대화 기록에 남을 수 있습니다.",
+        "Can you check only that it is set, without printing it?", "값을 출력하지 말고 설정됐는지만 확인해 줘"),
+    "draining a node": (
+        "Stops new work on a cluster node, and drain also evicts its pods; services can be disrupted.",
+        "클러스터 노드에 새 작업이 배치되지 않고, drain은 실행 중인 pod도 내보내 서비스가 끊길 수 있습니다.",
+        "Which cluster and node is this, and where will the pods go?", "어느 클러스터의 어느 노드인지, pod가 어디로 옮겨지는지 알려 줘"),
 }
 
 
@@ -263,10 +271,83 @@ def temp_only(command):
 HEREDOC = re.compile(r"""<<-?[ \t]*\\?(['"]?)([A-Za-z_][\w.-]*)\1""")
 
 
+# A live (not single-quoted, not escaped) expansion of a variable whose value is secret.
+# ${#X} (length) and ${X:+set} (presence) do not show the value.
+SHELL_VAR = re.compile(r"\$(\{)?((?i:env):)?([A-Za-z_]\w*)(?!\w)(?!\.Length\b)(?(1)(?!:?\+))")
+PERCENT_VAR = re.compile(r"%([A-Za-z_]\w*)%")
+SECRET_PART = re.compile(r"(API|APP|ACCESS|SECRET|PRIVATE)?KEYS?|\w*TOKENS?|\w*SECRETS?(KEY)?|\w*PASSW\w*"
+                         r"|\w*CREDENTIALS?|O?AUTH(TOKEN|KEY)?|DSN")
+BARE_ENV = re.compile(r"(?i)\$\{?env:\w+\}?")
+# MAX_TOKENS, TOKEN_LIMIT or CONTEXT_TOKENS count tokens. Every other word of the name has to be
+# listed here, so API_TOKENS or SECRET_TOKEN_LIMIT is still a secret.
+COUNT_WORDS = {"MAX", "MIN", "NUM", "LIMIT", "COUNT", "BUDGET", "TOTAL"}
+KIND_WORDS = {"CONTEXT", "INPUT", "OUTPUT", "THINKING", "PROMPT", "COMPLETION"}
+OTHER_WORDS = {"MCP", "CLAUDE", "CODE", "ANTHROPIC", "OPENAI", "LLM", "MODEL", "TOOL", "NEW", "CHUNK",
+               "RESERVED", "WINDOW"}
+# A lower-case $key or $token is usually a script's own variable; these names are not.
+LOWER_SECRET = re.compile(r"passw|secret|credential|apikey|(api|app|access|auth|private|refresh)(key|token)")
+LOWER_OWNERS = {"api", "app", "access", "auth", "private", "client", "refresh", "bearer", "session",
+                "hf", "gh", "github", "gitlab", "npm", "pypi", "openai", "anthropic", "aws", "azure", "slack"}
+
+GETENV = re.compile(r"(?i)\[(system\.)?environment\]::getenvironmentvariable")
+GETENV_ARG = re.compile(r"""\(\s*(['"])(\w+)\1\s*(?:,[^()]*)?\)""")
+# what may stand before the call for its value to reach the screen (not `$x =` or `if (`)
+GETENV_SHOWN = re.compile(r"(?i)\s*(?:(?:write(?:-(?:output|host|information|warning|error))?|echo)\b.*)?"
+                          r"[\s(]*(?:\[string\])?\s*")
+GETENV_TESTED = re.compile(r"(?i)[\s)]*(\.(Length|StartsWith|Contains)\b|-(eq|ne|match|like|not\w+)\b)")
+# a backtick body, up to the first backtick that is not escaped
+BACKTICKED = re.compile(r"((?:\\.|[^\\`])*)`", re.S)
+
+
+def token_count(name):
+    parts = set(name.upper().split("_"))
+    words = parts - {"TOKEN", "TOKENS"}
+    return (words != parts and words <= COUNT_WORDS | KIND_WORDS | OTHER_WORDS
+            and bool(words & COUNT_WORDS or ("TOKENS" in parts and words & KIND_WORDS)))
+
+
+def lower_secret(name):
+    parts = set(name.lower().split("_"))
+    return bool(any(LOWER_SECRET.search(p) for p in parts)
+                or (parts & LOWER_OWNERS and parts & {"key", "keys", "token", "tokens"}))
+
+
+def secret_name(name):
+    if token_count(name):
+        return False
+    parts = name.upper().split("_")
+    return parts[-1] not in ("SOCK", "PATH", "FILE", "DIR") and any(SECRET_PART.fullmatch(p) for p in parts)
+
+
+def secret_mark(s, i):
+    """"$" or "%" if a secret variable is expanded at s[i], else ""."""
+    if s[i] == "$":
+        m = SHELL_VAR.match(s, i)
+        # lower-case $key or $token is a script's own variable, not an environment secret
+        found = (m and secret_name(m.group(3))
+                 and (m.group(2) or m.group(3) == m.group(3).upper() or lower_secret(m.group(3))))
+    else:
+        m = PERCENT_VAR.match(s, i)
+        found = m and secret_name(m.group(1))
+    return s[i] if found else ""
+
+
+class Word(str):
+    live = ""  # the kinds of secret expansion in this word
+
+
+class Words(list):
+    quiet = False  # stdout goes to a file
+    level = 0  # how many $( ) deep; its output is captured, not shown
+    grouped = False  # inside parentheses
+    getenv = False  # reads a secret through [Environment]::GetEnvironmentVariable
+
+
 def parse(s, pipelines, i=0, closer="", depth=0):
     """Reads shell text into pipelines of (words, stdin texts); returns where it stopped."""
-    pipeline, words, stdin, buf, heredocs = [], [], [], None, []
+    pipeline, words, stdin, buf, heredocs = [], Words(), [], None, []
     redirect, parens, n = None, 0, len(s)
+    live = set()
 
     def add(text):
         nonlocal buf
@@ -276,26 +357,38 @@ def parse(s, pipelines, i=0, closer="", depth=0):
     def end_word():
         nonlocal buf, redirect
         if buf is not None:
+            text = "".join(buf)
+            if live:
+                text = Word(text)
+                text.live = "".join(live)
+                live.clear()
             if redirect == "<<<":
-                stdin.append("".join(buf))
-            elif redirect != ">":
-                words.append("".join(buf))
+                stdin.append(text)
+            elif redirect == ">":
+                words.quiet = words.quiet or not re.fullmatch(r"\d+|-|/dev/(stdout|stderr|tty|fd/[12])|/proc/self/fd/[12]", text)
+            elif redirect != "2>":
+                words.append(text)
             buf, redirect = None, None
 
     def end_command(piped=False):
         nonlocal words, stdin, pipeline, redirect
         end_word()
         if words or stdin:
+            words.level = depth
+            words.grouped = parens > 0
             pipeline.append((words, stdin))
-            words, stdin = [], []
+            words, stdin = Words(), []
         redirect = None
         if not piped and pipeline:
             pipelines.append(pipeline)
             pipeline = []
 
-    def substitute(start, end_mark):
+    def substitute(start, end_mark, mark="$"):
         add("$()")
-        return parse(s, pipelines, start, end_mark, depth + 1) if depth < 20 else start
+        end, shown = captured(s, pipelines, start, end_mark, depth)
+        if shown and mark:  # the secret becomes part of this word
+            live.add(mark)
+        return end
 
     while i < n:
         c, pair = s[i], s[i:i + 2]
@@ -324,11 +417,15 @@ def parse(s, pipelines, i=0, closer="", depth=0):
                 elif s[i] == "`" and s.find("`", i + 1) >= 0:
                     i = substitute(i + 1, "`")
                 else:
+                    if s[i] in "$%":
+                        live.update(secret_mark(s, i))
                     add(s[i])
                     i += 1
             i += 1
         elif pair in ("$(", "<(", ">("):
-            i = substitute(i + 2, ")")
+            if pair == ">(" and redirect == ">" and buf is None:
+                redirect = None  # > >(cat) still ends on the screen
+            i = substitute(i + 2, ")", {"$(": "$", "<(": "<", ">(": ""}[pair])
         elif c == "`":
             if s[i + 1:i + 2].isspace() or s.find("`", i + 1) < 0:  # PowerShell line continuation
                 i += 2
@@ -346,22 +443,24 @@ def parse(s, pipelines, i=0, closer="", depth=0):
             if s.startswith("<<<", i):
                 redirect, i = "<<<", i + 3
             elif m:
-                heredocs.append((m.group(2), stdin))
+                expands = not m.group(1) and "\\" not in m.group(0)  # <<'EOF' and <<\EOF do not
+                heredocs.append((m.group(2), stdin, expands))
                 i = m.end()
             else:
                 i += 1  # `< file` is read, so the file stays an argument
         elif c == ">" or pair == "&>":
+            fd = None
             if buf is not None and "".join(buf).isdigit():
-                buf = None
+                fd, buf = "".join(buf), None
             end_word()
             i += 1
             while i < n and s[i] in ">&|":
                 i += 1
-            redirect = ">"
+            redirect = ">" if fd in (None, "1") else "2>"
         elif c == "\n":
             end_word()
             i += 1
-            for tag, target in heredocs:
+            for tag, target, expands in heredocs:
                 body = []
                 while i < n:
                     end = s.find("\n", i)
@@ -370,22 +469,70 @@ def parse(s, pipelines, i=0, closer="", depth=0):
                     if line.strip() == tag:
                         break
                     body.append(line)
-                target.append("\n".join(body))
+                text = "\n".join(body)
+                target.append(expanded(text, pipelines, depth) if expands else text)
             heredocs = []
             if words or stdin:  # otherwise the line ended with a pipe
                 end_command()
         elif c == "|" and pair != "||":
             end_command(piped=True)
             i += 2 if pair == "|&" else 1
+        elif c == "(" and buf is not None and GETENV.fullmatch("".join(buf)) and GETENV_ARG.match(s, i):
+            m = GETENV_ARG.match(s, i)
+            start = i - len("".join(buf))
+            prefix = re.split(r"[;\n{}|&]|\$\(", s[max(start - 200, 0):start])[-1]
+            if (secret_name(m.group(2)) and GETENV_SHOWN.fullmatch(prefix)
+                    and not GETENV_TESTED.match(s, m.end())):
+                words.getenv = True
+            add(m.group(0))
+            i = m.end()
         elif c in ";&|()":
-            parens += {"(": 1, ")": -1}.get(c, 0)
             end_command()
+            parens += {"(": 1, ")": -1}.get(c, 0)
             i += 1
         else:
+            if c in "$%":
+                live.update(secret_mark(s, i))
             add(c)
             i += 1
     end_command()
     return i
+
+
+def captured(s, pipelines, start, end_mark, depth):
+    """Parses the substitution at s[start]: (where it ends, whether it outputs a secret)."""
+    if depth >= 20:
+        return start, False
+    before = len(pipelines)
+    m = BACKTICKED.match(s, start) if end_mark == "`" else None
+    if m:  # unescaping first lets \`nested\` backticks be read at any depth
+        parse(re.sub(r"\\([`$\\])", r"\1", m.group(1)), pipelines, 0, "", depth + 1)
+        end = m.end()
+    else:
+        end = parse(s, pipelines, start, end_mark, depth + 1)
+    shown = any(prints_secret(p, k) for p in pipelines[before:] if p[0][0].level == depth + 1
+                for k in range(len(p)))
+    return end, shown
+
+
+def expanded(body, pipelines, depth):
+    """An unquoted heredoc body, marked if the shell puts a secret into it."""
+    i, found = 0, False
+    while i < len(body):
+        if body[i] == "\\":
+            i += 2
+        elif body[i:i + 2] == "$(" or (body[i] == "`" and body.find("`", i + 1) >= 0):
+            tick = body[i] == "`"
+            i, shown = captured(body, pipelines, i + (1 if tick else 2), "`" if tick else ")", depth)
+            found = found or shown
+        else:
+            found = found or (body[i] == "$" and bool(secret_mark(body, i)))
+            i += 1
+    if not found:
+        return body
+    text = Word(body)
+    text.live = "$"
+    return text
 
 
 ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*\+?=")
@@ -413,7 +560,13 @@ READERS = {"cat", "head", "tail", "less", "more", "bat", "batcat", "tac", "nl", 
 RUNNABLE = {"prisma", "vercel", "firebase", "cdk", "supabase"}
 PROC_ENV = re.compile(r"^/proc/[^/]+/environ$")
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "jq", "yq", "select-string", "sls", "findstr"}
-SECRET_FILE = re.compile(r"(?i)^(.*\.pem\*?|.*\.key|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json)$")
+SECRET_FILE = re.compile(r"(?i)^(.*\.pem\*?|.*\.(key|pfx|p12|jks|kdbx)|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json"
+                         r"|\.envrc|service-account[\w.*-]*\.json)$")
+PRINTERS = {"echo", "printf", "print", "write-output", "write-host", "write", "write-information",
+            "write-warning", "write-error"}
+# programs that show (part of) what is piped into them
+SHOWS_INPUT = (READERS - {"openssl"}) | {"tee", "rev", "column", "fold", "out-host", "out-string", "out-default",
+                                         "select-object", "format-list", "format-table"}
 # translation files can be named *.key; these folders or prefixes are not treated as secrets
 # .env read through quotes or in another letter case, which the pattern above does not see
 ENV_FILE = re.compile(r"(?i)^\.env(?![\w.-]*(example|sample|template))(\.[\w.-]+)?\*?$")
@@ -550,7 +703,7 @@ def tool_reason(name, args):
         asked = positionals(args)
         if not {"--help", "--version"} & set(args) and (
                 not asked or any(re.search(r"(?i)key|token|secret|passw|credential|url|dsn|pwd", a)
-                                 and a not in ("PWD", "OLDPWD") for a in asked)):
+                                 and a not in ("PWD", "OLDPWD") and not token_count(a) for a in asked)):
             return "printing environment variables"
     if name == "env" and not {"--help", "--version"} & set(args):
         return "printing environment variables"  # resolve() only returns env when it runs no command
@@ -563,7 +716,8 @@ def tool_reason(name, args):
     if name in ("get-childitem", "gci", "ls", "dir", "get-item", "gi") and any(ENV_DRIVE.match(a) for a in args):
         return "printing environment variables"
     if name in ("get-childitem", "gci", "get-item", "gi", "get-content", "gc", "cat", "type") and any(
-            re.match(r"(?i)env:[\\/]?\w*(key|token|secret|passw|credential)\w*$", a) for a in args):
+            re.match(r"(?i)env:[\\/]?\w*(key|token|secret|passw|credential)\w*$", a)
+            and not token_count(re.split(r"[:\\/]", a)[-1]) for a in args):
         return "printing environment variables"
     if re.match(r"\[(system\.)?environment\]::getenvironmentvariables$", name):
         return "printing environment variables"
@@ -614,9 +768,17 @@ def tool_reason(name, args):
     if name in ("kubectl", "oc") and not dry_run(args):
         valued = ("-n --namespace --context --kubeconfig --cluster --user -s --server --as --as-group "
                   "--token --request-timeout -v")
-        verb = positionals(args, valued)[:1]
+        found = positionals(args, valued)
+        verb = found[:1]
         if verb == ["delete"] or (verb == ["replace"] and "--force" in args):
             return "kubectl delete"
+        if (found[1:2] if verb == ["adm"] else verb) in (["drain"], ["cordon"]):
+            return "draining a node"
+    if name == "gsutil":
+        found = positionals(args, "-o -h -u -i")
+        if found[:1] == ["rm"] and ("-m" in args[:args.index("rm")]
+                                    or any(re.match(r"-[a-zA-Z]*[rR]", a) for a in args)):
+            return "deleting cloud resources"
     if name == "aws" and "--dryrun" not in args:
         verbs = positionals(args, "--profile --region --output --endpoint-url")
         if (verbs[:2] == ["s3", "rb"] or (verbs[:2] == ["s3", "rm"] and "--recursive" in args)
@@ -697,12 +859,41 @@ def call_reason(name, args, fed, depth):
     return reason
 
 
+def passes_on(words):
+    """True if this later pipe stage puts its input on the screen."""
+    name, args = resolve(words)
+    silent = name in ("grep", "egrep", "fgrep", "rg") and any(
+        re.match(r"-[a-zA-Z]*[qc][a-zA-Z]*$|--(quiet|silent|count)$", a) for a in args)
+    echoes = name in ("write-output", "write-host") and not args  # PowerShell prints what is piped in
+    return (name in SHOWS_INPUT or echoes) and not words.quiet and not silent
+
+
+def prints_secret(pipeline, k):
+    """True if stage k of the pipeline shows the value of a secret variable."""
+    words, stdin = pipeline[k]
+    name, args = resolve(words)
+    if words.getenv:
+        shown = True
+    elif name in PRINTERS:
+        marks = "$%" if name == "echo" else "$"  # %X% is cmd's echo; elsewhere % is a format
+        shown = args[:1] != ["-v"] and any(set(getattr(a, "live", "")) & set(marks) for a in args)
+    elif name in SHOWS_INPUT:  # cat <<< "$TOKEN", an unquoted heredoc, cat <(echo $TOKEN)
+        shown = passes_on(words) and (any("$" in getattr(t, "live", "") for t in stdin)
+                                      or any("<" in getattr(a, "live", "") for a in args))
+    else:  # PowerShell prints a bare $env:NAME; inside ( ) it is usually a condition
+        shown = (len(words) == 1 and not words.grouped and "$" in getattr(words[0], "live", "")
+                 and bool(BARE_ENV.fullmatch(words[0])))
+    return shown and not words.quiet and all(passes_on(later) for later, _ in pipeline[k + 1:])
+
+
 def scan(command, depth=0):
     pipelines = []
     parse(command, pipelines)
     for pipeline in pipelines:
         upstream = []  # text the earlier stages of the pipe send on
-        for words, stdin in pipeline:
+        for k, (words, stdin) in enumerate(pipeline):
+            if not words.level and prints_secret(pipeline, k):
+                return "printing a secret variable"
             name, args = resolve(words)
             calls = [(name, args)]
             if name in ("docker", "podman", "docker-compose", "kubectl", "oc") and {"exec", "run"} & set(args):

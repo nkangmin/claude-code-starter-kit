@@ -12,7 +12,10 @@ Claude Code already cuts Glob at 100 paths, so only one case is left: a match-al
 folder holding dependencies or build output, where those 100 paths are mostly noise. It is
 refused with a hint; any narrower pattern or path passes.
 
-Smaller text files that barely compress to anything new (highly repetitive) are refused whole too.
+Smaller text files that barely compress to anything new (highly repetitive) are refused whole too,
+and so are opaque blobs: high byte entropy that hardly compresses (random, compressed or encrypted
+bytes), or mostly unbroken ASCII runs (one-line base64, hex, minified data). Base64 or hex wrapped
+into short lines only meets the size limit.
 Reading the same unchanged range twice in one session is refused once; repeating the call passes.
 """
 import hashlib
@@ -23,14 +26,21 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from playbook_math import SAMPLE, info_density  # noqa: E402
-from playbook_session import active_mode, config_dir  # noqa: E402
+from playbook_math import SAMPLE, info_density, shannon_entropy  # noqa: E402
+from playbook_session import active_mode  # noqa: E402
+from playbook_state import state_dir, state_key  # noqa: E402
 
 LIMIT = 20000  # bytes; about 5,000 tokens
 NOISY_LIMIT = 8000
 HUGE = 1_000_000
 DENSE_LIMIT = 12000
 DENSITY = 0.25
+BLOB_ENTROPY = 5.8  # bits per byte; Korean prose can pass this, so density has to agree
+BLOB_DENSITY = 0.85
+# Printable ASCII only: Chinese or Japanese prose has long lines without spaces, and must not count.
+RUN = re.compile(rb"[!-~]{200,}")
+RUN_SHARE = 0.6
+RENDERED = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"%PDF", b"BM")  # shown by Read whatever the name
 SOURCE = {".py", ".js", ".ts", ".tsx", ".jsx", ".cs", ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".rb",
           ".php", ".sql", ".md"}  # .sql is data in data mode
 TRACKED = 200  # reads remembered per session
@@ -44,7 +54,7 @@ NOISY_DIRS = {"node_modules", "dist", "build", ".next"}
 GREP_LINES = 100
 CATCH_ALL = re.compile(r"(?:\*\*/)*\*{1,2}(?:/\*)?(?:\.\*)?")  # *, **, **/*, **/*.*
 HEAVY = NOISY_DIRS | {".venv", "venv", "target", "__pycache__"}
-SKIP = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".ipynb", ".svg"}
+SKIP = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".pdf", ".ipynb", ".svg"}
 
 
 def is_noisy(path, cwd=None):
@@ -68,6 +78,33 @@ def repetitive(path, data_mode):
     return b"\0" not in sample and info_density(sample) < DENSITY
 
 
+def blob_sample(path, data_mode):
+    """The first bytes of a file that is not source code or an image or PDF, else b""."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in SOURCE and not (data_mode and ext == ".sql"):
+        return b""
+    try:
+        with open(path, "rb") as f:
+            sample = f.read(SAMPLE)
+    except OSError:
+        return b""
+    if sample.startswith(RENDERED) or (sample[:4] == b"RIFF" and sample[8:12] == b"WEBP"):
+        return b""
+    return sample
+
+
+def opaque(path, data_mode):
+    """True if the bytes look random."""
+    sample = blob_sample(path, data_mode)
+    return shannon_entropy(sample) > BLOB_ENTROPY and info_density(sample) > BLOB_DENSITY
+
+
+def unbroken(path, data_mode):
+    """True if most of the file is long ASCII runs without a space or newline."""
+    sample = blob_sample(path, data_mode)
+    return bool(sample) and sum(len(m) for m in RUN.findall(sample)) >= RUN_SHARE * len(sample)
+
+
 def reason(tool_input, cwd=None):
     """Why this read should be narrowed, or None to let it through."""
     path = tool_input.get("file_path") or ""
@@ -85,7 +122,15 @@ def reason(tool_input, cwd=None):
     data = data_mode and bool(DATA.search(path))
     noisy = is_noisy(path, cwd) or data
     profile = "Data mode: profile it with data_profile.py (columns, counts, samples) instead of reading it"
+    if size > DENSE_LIMIT and opaque(path, data_mode):
+        return ("Playbook read guard: %s is %d KB of opaque data (encoded, compressed or encrypted). Grep it for "
+                "the text you need, or Read a range with offset and limit. To read it whole on purpose, pass "
+                "limit." % (path, size // 1000))
     if size <= (NOISY_LIMIT if noisy else LIMIT):
+        if size > DENSE_LIMIT and unbroken(path, data_mode):
+            return ("Playbook read guard: %s is %d KB of long unbroken strings (base64, hex or minified data). "
+                    "Grep it for the text you need, or Read a range with offset and limit. To read it whole on "
+                    "purpose, pass limit." % (path, size // 1000))
         if size <= DENSE_LIMIT or not repetitive(path, data_mode):
             return None
         return ("Playbook read guard: %s is %d KB of highly repetitive text. %s, or Read a range with offset "
@@ -112,7 +157,7 @@ def reason(tool_input, cwd=None):
 
 def repeat_read(data):
     """True if this exact read of an unchanged file was already let through; it then passes next time."""
-    session = "".join(c for c in str(data.get("session_id") or "") if c.isascii() and (c.isalnum() or c == "-"))
+    session = state_key(data.get("session_id"))
     tool_input = data["tool_input"]
     path = tool_input.get("file_path")
     if not session or not path:
@@ -124,8 +169,8 @@ def repeat_read(data):
     key = hashlib.sha256(json.dumps([data.get("agent_id"), data.get("transcript_path"), path] + [
         tool_input.get(k) for k in ("offset", "limit", "pages")]).encode("utf-8")).hexdigest()
     stamp = "%d:%d" % (info.st_mtime_ns, info.st_size)
-    folder = os.environ.get("PLAYBOOK_STATE_DIR") or os.path.join(config_dir(), "playbook-state")
-    state = os.path.join(folder, "reads-%s.json" % session[:100])
+    folder = state_dir()
+    state = os.path.join(folder, "reads-%s.json" % session)
     try:
         with open(state, encoding="utf-8") as f:
             seen = json.load(f)
@@ -138,7 +183,7 @@ def repeat_read(data):
     for old in list(seen)[:-TRACKED]:
         del seen[old]
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    handle, temp = tempfile.mkstemp(dir=folder, suffix=".tmp")  # created 0600
+    handle, temp = tempfile.mkstemp(dir=folder, prefix="reads-", suffix=".tmp")  # created 0600
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as f:
             json.dump(seen, f)

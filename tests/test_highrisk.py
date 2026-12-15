@@ -163,6 +163,14 @@ class GuardParsing(unittest.TestCase):
             reason = playbook_guard.check(command)
             self.assertIn(reason, playbook_guard.WHY, command)
 
+    def test_secret_variables_and_node_drain_are_explained(self):
+        for command, reason in (("echo $API_TOKEN", "printing a secret variable"),
+                                ("kubectl drain n1", "draining a node")):
+            self.assertEqual(playbook_guard.check(command), reason)
+            text = playbook_guard.explain(reason)
+            self.assertIn(playbook_guard.WHY[reason][1], text)
+            self.assertIn(playbook_guard.WHY[reason][3], text)
+
     def test_older_rules_answer_first(self):
         self.assertEqual(playbook_guard.check("sudo terraform destroy"), "sudo")
         self.assertEqual(playbook_guard.check("cat ~/.ssh/id_rsa"), "reading a secret file")

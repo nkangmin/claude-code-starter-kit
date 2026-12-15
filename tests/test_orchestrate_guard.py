@@ -1,0 +1,303 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+HOOK = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "playbook_orchestrate_guard.py"
+HOOKS = HOOK.parent
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root = self.base / "proj"
+        self.root.mkdir()
+        self.state = self.base / "state"
+        self.sid = "sess1"
+
+    def run_hook(self, path, sid=None, raw=None, transcript=None, **env):
+        payload = {"session_id": sid or self.sid, "cwd": str(self.root), "tool_name": "Edit",
+                   "tool_input": {"file_path": str(self.root / path)}}
+        if transcript:
+            payload["transcript_path"] = str(transcript)
+        full = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        full.pop("PLAYBOOK_DISABLED_HOOKS", None)
+        full.update(env)
+        out = subprocess.run([sys.executable, str(HOOK)], input=raw if raw is not None else json.dumps(payload).encode(),
+                             capture_output=True, env=full, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)["hookSpecificOutput"] if out.stdout.strip() else None
+
+    def state_file(self):
+        return self.state / ("orch-%s.json" % self.sid)
+
+    def test_high_risk_keeps_denying_with_three_ways_out(self):
+        first = self.run_hook("src/payment/charge.py")
+        self.assertEqual(first["permissionDecision"], "deny")
+        for text in ("chief-orchestrator", "PLAN.md", "user agrees"):
+            self.assertIn(text, first["permissionDecisionReason"])
+        for path in ("src/payment/charge.py", "db/migrations/001.sql"):  # no same-turn bypass
+            again = self.run_hook(path)
+            self.assertEqual(again["permissionDecision"], "deny", path)
+            self.assertIn("PLAN.md", again["permissionDecisionReason"])
+        self.assertIsNone(self.run_hook("data.json"))  # not a trigger
+
+    def call(self):
+        return json.dumps({"message": {"content": [{"type": "tool_use", "name": "Task",
+                                                    "input": {"subagent_type": "chief-orchestrator"}}]}}) + "\n"
+
+    def test_orchestrator_must_come_after_the_deny(self):
+        t = self.base / "t.jsonl"
+        t.write_text('{"x": 1}\n', encoding="utf-8")
+        self.assertEqual(self.run_hook("auth/x.py", transcript=t)["permissionDecision"], "deny")
+        self.assertGreater(json.loads(self.state_file().read_text())["denied_offset"], 0)
+        self.assertIsNotNone(self.run_hook("auth/x.py", transcript=t))
+        with open(t, "a", encoding="utf-8") as f:
+            f.write(self.call())
+        self.assertIsNone(self.run_hook("auth/x.py", transcript=t))
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_arm_offset_from_router_needs_a_later_call(self):
+        t = self.base / "t.jsonl"
+        t.write_text(self.call(), encoding="utf-8")
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"arm_offset": t.stat().st_size}), encoding="utf-8")
+        self.assertEqual(self.run_hook("auth/x.py", transcript=t)["permissionDecision"], "deny")
+        t.write_text(t.read_text(encoding="utf-8") + self.call(), encoding="utf-8")
+        self.assertIsNone(self.run_hook("auth/x.py", transcript=t))
+
+    def test_offsets_are_absolute_beyond_the_tail(self):
+        t = self.base / "t.jsonl"
+        t.write_text(self.call() + "x" * 500000 + "\n", encoding="utf-8")
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"arm_offset": 100}), encoding="utf-8")
+        self.assertIsNotNone(self.run_hook("auth/x.py", transcript=t))  # the call is outside the tail
+        with open(t, "a", encoding="utf-8") as f:
+            f.write(self.call())
+        self.assertIsNone(self.run_hook("auth/x.py", transcript=t))
+
+    def test_subagent_edit_allowed_only_after_an_orchestrator_ran(self):
+        t = self.base / "t.jsonl"
+        t.write_text('{"x": 1}\n', encoding="utf-8")
+        data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
+                "tool_input": {"file_path": str(self.root / "auth/x.py")}}
+        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        run = lambda: subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(),
+                                     capture_output=True, env=env).stdout.strip()
+        self.assertTrue(run())
+        t.write_text(self.call(), encoding="utf-8")
+        self.state_file().write_text(json.dumps({"denied_offset": 10 ** 6}), encoding="utf-8")  # call is "before" it
+        self.assertTrue(run())  # a subagent only counts an orchestrator call after the marks
+        self.state_file().write_text(json.dumps({"denied_offset": 0}), encoding="utf-8")
+        t.write_text("x\n" + self.call(), encoding="utf-8")
+        self.assertEqual(run(), b"")
+        self.state_file().write_text(json.dumps({"denied_offset": 10 ** 6}), encoding="utf-8")
+        del data["agent_id"]
+        self.assertTrue(run())
+
+    def test_subagent_deny_keeps_denied_offset_and_old_call_still_denies_main(self):
+        sub = self.base / "proj-t" / self.sid / "subagents"
+        sub.mkdir(parents=True)
+        t = sub / "agent-1.jsonl"
+        t.write_text("x\n" * 10, encoding="utf-8")
+        data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
+                "tool_input": {"file_path": str(self.root / "auth/x.py")}}
+        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        main = self.base / "main.jsonl"
+        main.write_text(self.call(), encoding="utf-8")
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"denied_offset": main.stat().st_size}), encoding="utf-8")
+        out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(), capture_output=True, env=env).stdout
+        self.assertTrue(out.strip())
+        self.assertEqual(json.loads(self.state_file().read_text())["denied_offset"], main.stat().st_size)
+        self.assertEqual(self.run_hook("auth/x.py", transcript=main)["permissionDecision"], "deny")
+
+    def test_subagent_transcript_looks_in_the_parent_session(self):
+        sub = self.base / "proj-t" / self.sid / "subagents"
+        sub.mkdir(parents=True)
+        t = sub / "agent-1.jsonl"
+        t.write_text('{"x": 1}\n', encoding="utf-8")
+        parent = sub.parent.with_name(self.sid + ".jsonl")
+        data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
+                "tool_input": {"file_path": str(self.root / "auth/x.py")}}
+        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        run = lambda: subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(),
+                                     capture_output=True, env=env).stdout.strip()
+        self.assertTrue(run())  # no parent transcript: denied
+        self.state.mkdir(exist_ok=True)
+        parent.write_text(self.call(), encoding="utf-8")
+        self.state_file().write_text(json.dumps({"arm_offset": 10 ** 6}), encoding="utf-8")
+        self.assertTrue(run())  # orchestrator call before the arm offset: denied
+        self.state_file().write_text(json.dumps({"arm_offset": 0}), encoding="utf-8")
+        parent.write_text("x\n" + self.call(), encoding="utf-8")
+        self.assertEqual(run(), b"")
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_risk_matches_words_not_substrings(self):
+        for path in ("src/author.py", "src/reorder_utils.py", "src/sessionless.py", "src/ordering.py"):
+            self.assertIsNone(self.run_hook(path, sid="w-" + Path(path).stem), path)
+        self.assertIsNotNone(self.run_hook("src/AuthService.ts", sid="camel"))
+        self.assertIsNotNone(self.run_hook("setup/hooks/playbook_guard.py", sid="pg"))
+
+    def test_three_files_keep_denying(self):
+        self.assertIsNone(self.run_hook("a.py"))
+        self.assertIsNone(self.run_hook("b.py"))
+        self.assertIsNone(self.run_hook("a.py"))  # same file does not count twice
+        self.assertEqual(self.run_hook("c.py")["permissionDecision"], "deny")
+        self.assertEqual(self.run_hook("d.py")["permissionDecision"], "deny")
+        self.assertEqual(self.run_hook("c.py")["permissionDecision"], "deny")
+
+    def test_non_code_and_tests_do_not_count(self):
+        for name in ("README.md", "a.json", "logo.png", "tests/test_a.py", "x.test.ts", "notes.txt", "PLAN.md"):
+            self.assertIsNone(self.run_hook(name), name)
+        self.assertIsNone(self.run_hook("a.py"))
+        self.assertIsNone(self.run_hook("b.py"))
+
+    def test_exempt_files_even_when_risky(self):
+        for name in ("auth/PLAN.md", "payment/PROGRESS.md", "SESSION_NOTES.md", "tests/test_payment.py", "auth.test.ts"):
+            self.assertIsNone(self.run_hook(name), name)
+
+    def test_plan_md_allows_and_approves(self):
+        (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
+        self.assertIsNone(self.run_hook("auth/login.py"))
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_plan_md_at_git_root(self):
+        (self.root / ".git").mkdir()
+        (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
+        sub = self.root / "pkg"
+        sub.mkdir()
+        payload = {"session_id": "g", "cwd": str(sub), "tool_input": {"file_path": str(sub / "auth.py")}}
+        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(sub))
+        out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload).encode(), capture_output=True, env=env)
+        self.assertEqual(out.stdout.strip(), b"")
+
+    def test_approval_in_state_allows(self):
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"approved": True}), encoding="utf-8")
+        self.assertIsNone(self.run_hook("auth/login.py"))
+        for name in ("a.py", "b.py", "c.py"):
+            self.assertIsNone(self.run_hook(name))
+
+    def test_orchestrator_in_transcript_allows(self):
+        transcript = self.base / "t.jsonl"
+        transcript.write_text(json.dumps({"x": "y" * 50}) + "\n" + json.dumps(
+            {"message": {"content": [{"type": "tool_use", "name": "Task",
+                                      "input": {"subagent_type": "chief-orchestrator"}}]}}) + "\n", encoding="utf-8")
+        self.assertIsNone(self.run_hook("auth/login.py", transcript=transcript))
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_unrelated_transcript_still_denies(self):
+        transcript = self.base / "t.jsonl"
+        transcript.write_text('{"subagent_type": "scout"}\n', encoding="utf-8")
+        self.assertIsNotNone(self.run_hook("auth/login.py", transcript=transcript))
+        self.assertIsNone(self.run_hook("x.py", transcript=self.base / "missing.jsonl"))
+
+    def test_missing_transcript_still_denies(self):
+        out = self.run_hook("auth/login.py", transcript=self.base / "missing.jsonl")
+        self.assertEqual(out["permissionDecision"], "deny")
+
+    def test_plan_md_in_home_does_not_count(self):
+        home = self.base / "home"
+        (home / "proj").mkdir(parents=True)
+        (home / "PLAN.md").write_text("plan", encoding="utf-8")
+        self.root = home / "proj"
+        out = self.run_hook("auth/login.py", HOME=str(home), USERPROFILE=str(home))
+        self.assertEqual(out["permissionDecision"], "deny")
+
+    def test_state_written_atomically(self):
+        self.run_hook("a.py")
+        self.assertEqual([p.name for p in self.state.iterdir()], [self.state_file().name])
+
+    def test_single_ordinary_file_passes(self):
+        self.assertIsNone(self.run_hook("src/util.py"))
+
+    def test_disabled(self):
+        for off in ("orchestrate", "all", "scope orchestrate"):
+            self.assertIsNone(self.run_hook("auth/login.py", PLAYBOOK_DISABLED_HOOKS=off))
+
+    def test_fail_open(self):
+        for raw in (b"not json", b"[]", b"", b'{"tool_input": 5}'):
+            self.assertIsNone(self.run_hook("auth.py", raw=raw))
+        self.assertIsNone(self.run_hook("auth.py", sid="///"))  # no usable session key
+        blocker = self.base / "blocker"
+        blocker.write_text("file, not a folder", encoding="utf-8")
+        # state cannot be saved: the computed deny still stands
+        self.assertEqual(self.run_hook("auth.py", PLAYBOOK_STATE_DIR=str(blocker / "sub"))["permissionDecision"], "deny")
+
+
+def _hit(args):
+    """Process worker: one edit of a distinct code file against a shared state dir."""
+    base, name = args
+    sys.path.insert(0, str(HOOKS))
+    os.environ.update(PLAYBOOK_STATE_DIR=base + "/state", CLAUDE_PROJECT_DIR=base + "/proj")
+    import playbook_orchestrate_guard as g
+    g.check({"session_id": "par", "cwd": base + "/proj", "tool_input": {"file_path": base + "/proj/" + name}})
+
+
+class Audited(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(HOOKS))
+        import playbook_orchestrate_guard as g
+        self.g = g
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        (self.base / "proj").mkdir()
+        patch = unittest.mock.patch.dict(os.environ, PLAYBOOK_STATE_DIR=str(self.base / "state"),
+                                         CLAUDE_PROJECT_DIR=str(self.base / "proj"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def edit(self, path, **extra):
+        data = {"session_id": "s1", "cwd": str(self.base / "proj"), "tool_input": {"file_path": str(self.base / "proj" / path)}}
+        data.update(extra)
+        return self.g.check(data)
+
+    def files(self, sid="s1"):
+        return json.loads((self.base / "state" / ("orch-%s.json" % sid)).read_text())["turn_files"]
+
+    def test_parallel_edits_are_all_counted(self):
+        import multiprocessing
+        names = ["f%d.py" % i for i in range(8)]
+        with multiprocessing.Pool(4) as pool:
+            pool.map(_hit, [(str(self.base), n) for n in names])
+        self.assertEqual(len(self.files("par")), 8)
+
+    def test_failed_save_still_denies(self):
+        import playbook_state
+        with unittest.mock.patch.object(playbook_state, "write_json_atomic", return_value=False):
+            self.assertIn("high-risk", self.edit("src/payment/charge.py"))
+
+    def test_weak_words_only_match_whole_names(self):
+        for path in ("OrderSummary.tsx", "useSession.ts", "sortOrder.js", "LoginButton.tsx", "config/schema.json",
+                     "setup/hooks/playbook_session.py"):
+            self.assertIsNone(self.edit(path, session_id="w" + path), path)
+        for path in ("src/auth/login.py", "payment/x.py", "orders/list.py", "session.py"):
+            self.assertIsNotNone(self.edit(path, session_id="v" + path), path)
+
+    def test_implementer_after_dispatch_skips_the_third_file_rule(self):
+        parent = self.base / "proj-s" / "sid.jsonl"
+        parent.parent.mkdir()
+        sub = parent.parent / "sid" / "subagents" / "agent-x.jsonl"
+        sub.parent.mkdir(parents=True)
+        sub.write_text("{}\n", encoding="utf-8")
+        parent.write_text(json.dumps({"input": {"subagent_type": "implementer"}}) + "\n", encoding="utf-8")
+        extra = {"agent_id": "a1", "transcript_path": str(sub)}
+        for n in "abc":
+            self.assertIsNone(self.edit(n + ".py", **extra), n)
+        self.assertIsNotNone(self.edit("auth/z.py", **extra))  # trigger A still applies
+        parent.write_text("{}\n", encoding="utf-8")  # no dispatch: the 3rd file is denied
+        for n in "abc":
+            out = self.edit(n + ".py", session_id="s3", **extra)
+        self.assertIsNotNone(out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -16,6 +16,9 @@ import os
 import re
 import sys
 
+from playbook_compact import pitfalls
+from playbook_state import gc, state_dir, state_key
+
 # every mode: safety, verification, anti-bloat
 CORE = """Playbook rules (project instructions win over these). Reply in the user's language.
 - Verify before reporting: run the test or check and show the result; say what was not verified.
@@ -55,11 +58,11 @@ EN = {
 KO = {
     "coding": """작업 모드: coding.
 - 수정은 보고된 증상만이 아니라 명시된 계약(docstring, 주석, 명세)을 만족해야 한다.
-- 통과시키려고 테스트를 건너뛰거나 느슨하게 하거나 예외를 삼키지 않는다. 분기·파싱·돈·보안 로직에는 작은 테스트를 붙인다.
-- L0 질문: 답만 하고 서브에이전트는 쓰지 않는다. L2 여러 파일: scout(haiku)로 위치 확인, 짧은 계획, 구현, 판정은 테스트로, LLM 리뷰 없음.
-- L1(1~2개 파일, 목표가 분명, L3 아님): 직접, 적은 호출로 끝낸다. 한 번 읽고, sed 대신 편집 도구로 고치고, 테스트를 한 번 실행하고, 2-3줄로 보고한다. 통과하면 계획 파일·작업 목록·서브에이전트·다시 읽기는 하지 않는다.
-- 서브에이전트는 필요한 만큼만, 모델을 명시한다. 얽힌 수정은 한 에이전트에 두고, 대화 기록 대신 경로와 줄 범위를 준다.
-- 큰 파일을 읽기 전에 줄 범위를 찾는다: python {tool} PATH (또는 --changed).""",
+- 통과시키려 테스트를 건너뛰거나 느슨하게 하거나 예외를 삼키지 않는다. 분기·파싱·돈·보안 로직엔 작은 테스트를 붙인다.
+- L0 질문: 답만, 서브에이전트 없음. L2 여러 파일: scout(haiku)로 찾고 짧은 계획 뒤 구현, 판정은 테스트로, LLM 리뷰 없음.
+- L1(1~2개 파일, 목표 분명, L3 아님): 직접 적은 호출로. 한 번 읽고 sed 말고 편집 도구로 고쳐 테스트를 한 번 실행, 2-3줄 보고. 통과하면 계획·작업 목록·서브에이전트·다시 읽기 없음.
+- 서브에이전트는 필요한 만큼만, 얽힌 수정은 한 에이전트에.
+- 큰 파일은 먼저 줄 범위를 찾는다: python {tool} PATH (또는 --changed).""",
     "document": """작업 모드: document.
 - 한 쪽이 넘거나 여러 파일이면 독자, 어조, 분량 상한, 목차를 먼저 확인한다.
 - 150줄이 넘는 초안이나 여러 파일 수정은 implementer 서브에이전트에 맡겨 원문이 이 컨텍스트에 쌓이지 않게 한다.
@@ -79,6 +82,8 @@ KO = {
 - DB 는 기본이 LIMIT 있는 읽기 전용 쿼리이고, 쓰기·DDL·마이그레이션은 L3 다.
 - 분석은 손으로 하지 말고 점검이 들어간 저장된 스크립트로 한다.""",
 }
+# Text of the EN blocks that CLAUDE.md already says to install.py users; only plugin users get it.
+PLUGIN_ONLY = (", always pass the model", "; pass paths and line ranges, never history")
 TOOLS = {"coding": "code_map.py", "document": "doc_lint.py", "research": "research_ledger.py", "data": "data_profile.py"}
 MARKER = "<!-- playbook:modes -->"
 COACH = ("Coach mode (the user is a beginner; reply in their language): after each change say in plain "
@@ -114,47 +119,89 @@ def active_mode():
     return mode if mode in TOOLS else "coding"
 
 
-def mode_rules(mode, table=EN):
-    """The mode block with the helper's path; the line goes away when the helper is not installed."""
+def mode_rules(mode, table=EN, plugin=False):
+    """The mode block with the helper's path; the line goes away when the helper is not installed.
+
+    plugin=True keeps the text that otherwise comes from CLAUDE.md.
+    """
+    block = table[mode]
+    if not plugin:
+        for repeated in PLUGIN_ONLY:
+            block = block.replace(repeated, "")
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", mode, TOOLS[mode])
     if not os.path.isfile(path):
-        return "\n".join(line for line in table[mode].split("\n") if "{tool}" not in line)
+        return "\n".join(line for line in block.split("\n") if "{tool}" not in line)
     home = os.path.expanduser("~")
     if path.startswith(home + os.sep):
         path = "~" + path[len(home):]
     path = path.replace("\\", "/")
     if " " in path:  # a quoted ~ is not expanded by the shell, $HOME is
         path = '"%s"' % ("$HOME" + path[1:] if path.startswith("~") else path)
-    return table[mode].replace("{tool}", path)
+    return block.replace("{tool}", path)
 
 
-def forget_reads():
-    """After a compaction or /clear the files read earlier may be gone from context."""
+def hook_input():
+    """The hook's JSON from stdin, or {}."""
+    if sys.stdin.isatty():
+        return {}
     try:
-        session = json.loads(sys.stdin.buffer.read().decode("utf-8", "ignore")).get("session_id")
-        name = re.sub(r"[^A-Za-z0-9-]", "", session)
-        folder = os.environ.get("PLAYBOOK_STATE_DIR") or os.path.join(config_dir(), "playbook-state")
-        if name:
-            os.remove(os.path.join(folder, "reads-%s.json" % name))
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "ignore"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-RULES = CORE + "\n" + EN["coding"]
+def forget_reads(data):
+    """After a compaction or /clear the files read earlier may be gone from context."""
+    name = state_key(data.get("session_id"))
+    clear = data.get("source") == "clear"  # a cleared conversation keeps nothing
+    for stem in ("reads", "orch", "router") if clear else ("reads", "orch"):
+        try:
+            if name:
+                path = os.path.join(state_dir(), "%s-%s.json" % (stem, name))
+                if stem == "orch" and not clear:  # keep the user's approval, drop the per-turn state
+                    with open(path, encoding="utf-8") as f:
+                        old = json.load(f)
+                    if isinstance(old, dict):
+                        keep = {"approved": True} if old.get("approved") else {
+                            k: old[k] for k in ("arm_offset", "denied_offset") if isinstance(old.get(k), int)}
+                        if not old.get("approved") and old.get("pending"):
+                            keep["pending"] = True
+                        if keep:
+                            from playbook_state import write_json_atomic
+                            write_json_atomic(path, keep)
+                            continue
+                os.remove(path)
+        except (OSError, ValueError):
+            pass
+    if "all" not in disabled():
+        gc(state_dir())
+
+
+def disabled():
+    return set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split())
+
+
+RULES = CORE + "\n" + EN["coding"]  # what a plugin user gets in coding mode
 
 
 def main():
-    if not sys.stdin.isatty():
-        forget_reads()
-    if {"session", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    data = hook_input()
+    forget_reads(data)
+    if {"session", "all"} & disabled():
         return 0
     parts, block, mode = [], installed_block(), active_mode()
     if os.environ.get("PLAYBOOK_FORCE_RULES") == "1" or block is None:
-        parts.append(CORE + "\n" + mode_rules(mode))
+        parts.append(CORE + "\n" + mode_rules(mode, plugin=True))
     elif MARKER in block:
         parts.append(mode_rules(mode, KO if re.search("[\uac00-\ud7a3]", block) else EN))
     if coach_on():
         parts.append(COACH)
+    # after a compaction playbook_compact.py adds the pitfalls, so they are not added twice
+    if data.get("source") != "compact" or "compact" in disabled():
+        notes = pitfalls(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
+        if notes:
+            parts.append(notes)
     if parts:
         sys.stdout.buffer.write(("\n".join(parts) + "\n").encode("utf-8"))
     return 0

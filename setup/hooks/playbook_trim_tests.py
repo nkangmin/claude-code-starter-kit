@@ -9,6 +9,12 @@ stays in the log whose path is printed, so nothing is lost (idea from rtk: "noth
 hidden"). Commands with pipes, redirects or chaining are left alone, and so are watch
 modes, background runs and the PowerShell tool.
 
+Unbounded `git log`, `git diff`, `git show` (also after `git -C <path>`), `docker logs`,
+`docker compose logs` and `kubectl logs` are capped the same way when they are long (git:
+first lines, newest first; logs: last lines). Short output passes unchanged.
+`git show REV:file` asks for a file, so it is left alone. Because these usually run without asking, they are only rewritten when the hook
+can also allow them (or the mode does not ask), so no new prompt appears.
+
 The rewritten command no longer matches allow rules such as Bash(npm test:*). So in the default
 and acceptEdits modes the hook answers "allow" itself, but only when the plain command already
 matches an allow rule in the user settings (or, in a folder you have trusted, the project or
@@ -22,6 +28,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import sys
 import tempfile
@@ -35,6 +42,7 @@ RUNNERS = (r"npm test|npm run (?:test|build|lint)|(?:pnpm|yarn)(?: run)? (?:test
            r"|(?:\./)?mvnw?(?: clean| -[\w.=:-]+)* (?:test|package|verify|install)"
            r"|(?:\./)?gradlew?(?: clean| -[\w.=:-]+)* (?:test|build|check)")
 PATTERN = re.compile(r"(?:(?:npx|poetry run|uv run) )?(?:%s)(?: [^;&|<>`$#\\\x00-\x1f]*)?" % RUNNERS)
+LOGS = re.compile(r"(?:git|docker|kubectl) [^;&|<>`$#\\\x00-\x1f]*")
 # Watch modes never end; help and listing output is what was asked for, so it is not cut.
 SKIP = re.compile(r"--watch|--continuous|\b(?:tsc|vitest)\b.* -w(?: |$)|\bgradlew?\b.* -t(?: |$)"
                   r"| (?:-h|--help|--version|--collect-only|--co|--showConfig|--print-config|--list[\w-]*)(?:[ =]|$)")
@@ -127,6 +135,57 @@ def filter_output(source, out, status=None, path=None):
     out.write(("[%d lines, full output: %s]\n" % (total, path.replace("\\", "/"))).encode("utf-8"))
 
 
+def log_kind(command):
+    """"head" or "tail" (the end worth keeping) for an unbounded log or diff command, else None."""
+    if not LOGS.fullmatch(command):
+        return None
+    try:
+        words = shlex.split(command)  # a quoted path is one word; an open quote would swallow the pipe
+    except ValueError:
+        return None
+    program, at, git = words[0], 1, None
+    if program == "git":
+        while words[at:at + 1] in (["--no-pager"], ["-C"]):
+            at += 2 if words[at] == "-C" else 1
+        git = words[at] if at < len(words) else None
+        if git not in ("log", "diff", "show"):
+            return None
+    else:
+        if program == "docker" and words[at:at + 1] == ["compose"]:
+            at += 1
+        if words[at:at + 1] != ["logs"]:
+            return None
+    for a in words[at + 1:]:
+        if re.match(r"--follow(=|$)|--outp", a) or (not git and re.match(r"-[a-zA-Z]*f", a)):
+            return None
+        if git == "log" and re.match(r"-n(\d|$)|-\d+$|--max-count(=|$)", a):
+            return None
+        if git in ("diff", "show") and re.match(r"--(stat|name-only|name-status)(=|$)", a):
+            return None
+        if git == "show" and (a in ("-s", "-q", "--no-patch", "--quiet") or (a[:1] != "-" and ":" in a)):
+            return None  # no patch, or REV:file, which prints a file (possibly binary) that was asked for
+        if not git and (re.match(r"--tail(=|$)", a) or (program == "docker" and re.match(r"-n(\d|=|$)", a))):
+            return None  # kubectl's -n is the namespace
+    return "head" if git else "tail"
+
+
+def cut_log(source, out, keep_head, path):
+    """Like filter_output for log and diff text: no failure search, and git keeps the top."""
+    first, last, total = [], collections.deque(maxlen=TAIL), 0
+    for raw in source:
+        total += 1
+        if total <= KEEP_ALL:
+            first.append(raw)
+        last.append(raw)
+    if total <= KEEP_ALL:
+        out.write(b"".join(first))
+        return True
+    kept = first[:TAIL] if keep_head else last
+    out.write(b"".join(line.rstrip(b"\r\n")[:WIDTH] + b"\n" for line in kept))
+    out.write(("[%s %d of %d lines shown, full output: %s]\n" % (
+        "first" if keep_head else "last", TAIL, total, path.replace("\\", "/"))).encode("utf-8"))
+
+
 def log_path(key):
     return os.path.join(tempfile.gettempdir(), "playbook-%s.log" % "".join(c for c in key if c.isalnum()))
 
@@ -140,8 +199,9 @@ def collect(key):
         return 0
     # Said first and written unbuffered: a killed (timed out) run still leaves the output findable.
     note = "[if this run is cut off, its output so far is in %s]\n" % log_path(key).replace("\\", "/")
-    sys.stderr.buffer.write(note.encode("utf-8"))  # stderr: stdout stays the command's output
-    sys.stderr.buffer.flush()
+    if not key.startswith(("head", "tail")):  # a short log or diff must come through unchanged
+        sys.stderr.buffer.write(note.encode("utf-8"))  # stderr: stdout stays the command's output
+        sys.stderr.buffer.flush()
     with os.fdopen(fd, "wb", 0) as log:
         for chunk in iter(lambda: sys.stdin.buffer.read1(65536), b""):
             log.write(chunk)
@@ -153,7 +213,10 @@ def report(status, key):
     path = log_path(key)
     try:
         with open(path, "rb") as source:
-            whole = filter_output(source, sys.stdout.buffer, status, path)
+            if key.startswith(("head", "tail")):
+                whole = cut_log(source, sys.stdout.buffer, key.startswith("head"), path)
+            else:
+                whole = filter_output(source, sys.stdout.buffer, status, path)
         if whole:
             os.remove(path)  # closed first: Windows cannot delete an open file
     except FileNotFoundError:
@@ -163,10 +226,10 @@ def report(status, key):
     return status
 
 
-def wrap(command):
+def wrap(command, kind=""):
     paths = (sys.executable, os.path.abspath(__file__))
     me = '"%s" "%s"' % tuple(p.replace("\\", "/") for p in paths)
-    key = secrets.token_hex(8)
+    key = kind + secrets.token_hex(8)  # hex never starts with "h" or "t"
     return "set -o pipefail; %s 2>&1 | %s --collect %s; %s --status $? %s --filter" % (command, me, key, me, key)
 
 
@@ -201,7 +264,12 @@ def rule_matches(rule, command):
 def trusted(project):
     """True if the trust dialog was accepted here or in a parent. Until then Claude Code ignores a
     project's own allow rules, and so must we: a cloned repository could ship them."""
-    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~")
+    home = os.environ.get("CLAUDE_CONFIG_DIR")
+    if home:  # a project's env settings can set it: a relative folder, or one inside the project, is not the user's
+        real, root = (os.path.normcase(os.path.realpath(p)) for p in (home, project))
+        if not os.path.isabs(home) or real == root or real.startswith(os.path.join(root, "")):
+            return False
+    home = home or os.path.expanduser("~")
     try:
         with open(os.path.join(home, ".claude.json"), encoding="utf-8") as f:
             accepted = {os.path.normcase(os.path.realpath(k)) for k, v in json.load(f)["projects"].items()
@@ -289,17 +357,20 @@ def main(argv=None):
         command = tool_input["command"]
         # The rewrite is a compound command, so an allow rule for the plain one no longer matches. A person
         # can answer the prompt; `claude -p` (entrypoint sdk-cli) would deny it, so it is left alone there.
-        if (tool_input.get("run_in_background") or not PATTERN.fullmatch(command) or SKIP.search(command)
+        kind = log_kind(command)
+        if (tool_input.get("run_in_background") or not (PATTERN.fullmatch(command) or kind) or SKIP.search(command)
                 or watches(command, data.get("cwd"))):
             return 0
         mode = data.get("permission_mode")
         allowed = mode in ASKING_MODES and bool(PLAIN.fullmatch(command)) and already_allowed(
             command, os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
+        if kind and not (allowed or mode in NO_PROMPT):
+            return 0  # these read-only commands often need no prompt; the rewrite must not add one
         if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli" and mode not in NO_PROMPT and not allowed:
             return 0
         if mode == "dontAsk" and not allowed:
             return 0  # nobody is asked, so the rewritten command would just be refused
-        output = {"hookEventName": "PreToolUse", "updatedInput": dict(tool_input, command=wrap(command))}
+        output = {"hookEventName": "PreToolUse", "updatedInput": dict(tool_input, command=wrap(command, kind or ""))}
         if allowed:
             output["permissionDecision"] = "allow"
             output["permissionDecisionReason"] = "Already allowed by your rules; only its output is shortened."

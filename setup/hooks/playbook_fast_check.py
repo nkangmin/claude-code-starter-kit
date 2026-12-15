@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """PostToolUse(Edit|Write|MultiEdit) hook: a syntax check of the one file just edited.
 
-Python is parsed, JSON is loaded, Markdown is checked for an unclosed code fence. Read-only,
-silent when the file passes, and it never repeats the file's text. Files over 1 MB and
-JSON-with-comments files are skipped. Turn off with PLAYBOOK_DISABLED_HOOKS=fastcheck.
+Python is parsed, JSON, TOML (Python 3.11+) and XML (.xml .csproj .props .targets .svg) are loaded,
+Markdown is checked for an unclosed code fence. Read-only, silent when the file passes, and it never
+repeats the file's text. Files over 1 MB, JSON-with-comments files and XML with a DOCTYPE or ENTITY
+declaration are skipped. Turn off with PLAYBOOK_DISABLED_HOOKS=fastcheck.
 """
 import ast
 import json
@@ -11,8 +12,18 @@ import os
 import re
 import sys
 import warnings
+from xml.etree import ElementTree
+from xml.parsers import expat
+
+try:
+    import tomllib
+except ImportError:  # before Python 3.11
+    tomllib = None
 
 MAX_BYTES = 1_000_000
+XML = (".xml", ".csproj", ".props", ".targets", ".svg")
+DECLARATION = re.compile(r"<!(?:DOCTYPE|ENTITY)")
+ENCODING = re.compile(rb"""^(?:\xef\xbb\xbf)?<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z][\w.-]*)""")
 JSONC_NAME = re.compile(r"(?:[tj]sconfig.*|\.devcontainer)\.json", re.I)
 JSONC_DIRS = {".vscode", ".devcontainer"}
 COMMENT_LINE = re.compile(r"^\s*(?://|/\*)", re.M)
@@ -46,6 +57,36 @@ def json_error(path, text):
         if text.startswith(("//", "/*"), error.pos):
             return None  # a comment at the end of a line
         return "line %d, column %d: %s" % (error.lineno, error.colno, error.msg)
+    return None
+
+
+def toml_error(text):
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        # anything after a quote or bracket may be a name from the file
+        message = str(error)
+        place = re.search(r"\(at (line \d+, column \d+|end of document)\)$", message)
+        what = re.split(r"[('\"]", message)[0].strip() or "syntax error"
+        return "%s: %s" % (place[1], what) if place else what
+    return None
+
+
+def xml_error(raw):
+    # dropping NUL bytes makes UTF-16 and UTF-32 declarations visible too
+    if DECLARATION.search(raw.replace(b"\0", b"").decode("latin-1")):
+        return None  # never expand entities
+    try:
+        try:
+            ElementTree.fromstring(raw)
+        except ValueError:  # expat cannot read multi-byte encodings such as EUC-KR itself
+            text = raw.decode(ENCODING.match(raw)[1].decode("ascii"))
+            if not DECLARATION.search(text):
+                ElementTree.fromstring(text)
+    except ElementTree.ParseError as error:
+        line, column = error.position
+        # the fixed text for the code, since error messages can quote names
+        return "line %d, column %d: %s" % (line, column + 1, expat.ErrorString(error.code))
     return None
 
 
@@ -84,13 +125,19 @@ def markdown_error(text):
 def check(path):
     """What is wrong with the file, or None."""
     ext = os.path.splitext(path)[1].lower()
-    if ext not in (".py", ".json", ".md") or not os.path.isfile(path) or os.path.getsize(path) > MAX_BYTES:
+    if ext not in (".py", ".json", ".md", ".toml") + XML or not os.path.isfile(path) or os.path.getsize(path) > MAX_BYTES:
         return None
     with open(path, "rb") as f:
         raw = f.read(MAX_BYTES)
     if ext == ".py":
         return python_error(raw)
+    if ext in XML:
+        return xml_error(raw)
+    if ext == ".toml" and tomllib is None:
+        return None
     text = raw.decode("utf-8-sig")
+    if ext == ".toml":
+        return toml_error(text)
     return json_error(path, text) if ext == ".json" else markdown_error(text)
 
 

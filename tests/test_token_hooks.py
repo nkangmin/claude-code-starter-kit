@@ -1,7 +1,9 @@
 """Output trimming, read guard and context note: the behaviour added to save tokens."""
+import base64
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -200,6 +202,53 @@ class ReadGuard(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root)
         (root / "big.py").write_text("x = 1\n" * 200000)
         self.assertIn("very large", guard.reason({"file_path": str(root / "big.py"), "allow_large": False}))
+
+
+class OpaqueBlob(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.random = random.Random(1)
+
+    def why(self, name, data, **extra):
+        (self.root / name).write_bytes(data)
+        return guard.reason(dict(extra, file_path=str(self.root / name)))
+
+    def noise(self, size=15000):
+        return bytes(self.random.getrandbits(8) for _ in range(size))
+
+    def test_random_bytes_are_refused_whole_only(self):
+        for name in ("a.dat", "a.txt", "noext"):
+            self.assertIn("opaque data", self.why(name, self.noise()), name)
+        for extra in ({"limit": 5}, {"offset": 1}, {"pages": "1"}, {"allow_large": True}):
+            self.assertIsNone(self.why("a.dat", self.noise(), **extra), extra)
+        self.assertIsNone(self.why("small.dat", self.noise(11000)))
+
+    def test_rendered_files_and_source_are_never_called_opaque(self):
+        for name in ("a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.bmp", "a.pdf", "a.ipynb", "a.PDF", "a.py"):
+            self.assertIsNone(self.why(name, self.noise()), name)
+        for head in (b"\x89PNG\r\n", b"\xff\xd8\xff\xe0", b"%PDF-1.7", b"RIFF0000WEBP"):
+            self.assertIsNone(self.why("noext", head + self.noise()), head)
+
+    def test_korean_and_cjk_prose_and_normal_source_pass(self):
+        def words(first, last, per_word):
+            text = " ".join("".join(chr(self.random.randrange(first, last)) for _ in range(per_word))
+                            for _ in range(2000))
+            return text.encode("utf-8")[:19000]
+
+        source = Path(guard.__file__).read_bytes()[:15000]
+        readme = (HOOKS.parent.parent / "README.ko.md").read_bytes()[:19000]
+        for name, data in (("ko.txt", words(0xAC00, 0xD7A4, 3)), ("cjk.txt", words(0x4E00, 0x9FFF, 2)),
+                           ("readme.rst", readme), ("code.txt", source), ("a.py", source)):
+            self.assertIsNone(self.why(name, data), name)
+
+    def test_base64_and_hex_are_not_random_looking(self):
+        """One-line dumps are caught by their run length. A known gap: wrapped ones only meet the size limit."""
+        wrapped, one_line = base64.encodebytes(self.noise(11000))[:15000], self.noise(7500).hex().encode()
+        for data in (wrapped, one_line):
+            self.assertLess(guard.info_density(data), guard.BLOB_DENSITY)
+        self.assertIsNone(self.why("a.txt", wrapped))
+        self.assertIn("unbroken strings", self.why("a.txt", one_line))
 
 
 class Context(unittest.TestCase):

@@ -89,6 +89,30 @@ class Rot(unittest.TestCase):
         self.assertIsNone(context.rot_note(50000, stats, "go"))
 
 
+class RotAdvice(unittest.TestCase):
+    def note(self, errors, prompt="go"):
+        rows = []
+        for i, error in enumerate(errors):
+            rows += [reply(i, 50000, use(i)), result(i, "e" * 20000, error)]
+        return context.rot_note(50000, context.session_stats(rows), prompt)
+
+    def test_repeated_failures_call_for_a_fresh_context_not_compact(self):
+        for prompt, language in (("계속", "실패"), ("go", "Failures")):
+            text, said = self.note([True] * 3, prompt)
+            for part in ("Not /compact", "/handoff then /clear", "debugger subagent", "noisy"):
+                self.assertIn(part, text)
+            self.assertLess(len(text), 450)
+            self.assertIn(language, said)
+            self.assertIn("/handoff", said)
+
+    def test_bulk_without_failures_calls_for_compact_or_a_subagent(self):
+        for errors in ([False] * 3, [True, True, False]):
+            text, said = self.note(errors)
+            self.assertIn("/compact, or give bulky output to a subagent", text)
+            self.assertNotIn("/clear", text + said)
+            self.assertIn("Consider /compact", said)
+
+
 class Stuck(unittest.TestCase):
     def call(self, errors, current):
         folder = temp(self)
@@ -145,8 +169,12 @@ class CompactEncoding(unittest.TestCase):
         hook = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "playbook_compact.py"
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "SESSION_NOTES.md").write_text("푸시\n", encoding="utf-8")
+            cfgdir = tempfile.TemporaryDirectory()
+            self.addCleanup(cfgdir.cleanup)
+            cfg = Path(cfgdir.name)
+            (cfg / ".claude.json").write_text(json.dumps({"projects": {Path(folder).resolve().as_posix(): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
             out = subprocess.run([sys.executable, str(hook)], input=("{\"cwd\": \"%s\"}" % Path(folder).as_posix()).encode("utf-8"),
-                                 env=dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp949", PLAYBOOK_DISABLED_HOOKS=""),
+                                 env=dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp949", PLAYBOOK_DISABLED_HOOKS="", CLAUDE_CONFIG_DIR=str(cfg)),
                                  capture_output=True, check=True).stdout
         self.assertIn("푸시", out.decode("utf-8"))
 

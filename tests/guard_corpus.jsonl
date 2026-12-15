@@ -437,3 +437,124 @@
 {"command": "echo \"rm\" -rf is risky", "ask": false}
 {"command": "rm -rf \"${TMPDIR:?}/build\"", "ask": false}
 {"command": "rm -rf ${TMPDIR:?}/build", "ask": false}
+{"command": "echo $API_TOKEN", "ask": true}
+{"command": "printf \"%s\" \"$SECRET_KEY\"", "ask": true}
+{"command": "printf '%s\\n' \"${GH_TOKEN}\"", "ask": true}
+{"command": "echo %OPENAI_API_KEY%", "ask": true}
+{"command": "Write-Output $env:HF_TOKEN", "ask": true}
+{"command": "Write-Host \"key: $env:OpenAI_Api_Key\"", "ask": true}
+{"command": "$env:HF_TOKEN", "ask": true}
+{"command": "echo ${DB_PASSWORD:-none}", "ask": true}
+{"command": "echo ${API_KEY:0:8}", "ask": true}
+{"command": "echo $SENTRY_DSN", "ask": true}
+{"command": "echo $AWS_SECRET_ACCESS_KEY", "ask": true}
+{"command": "echo $GOOGLE_AUTH 2>&1", "ask": true}
+{"command": "echo $API_TOKEN >&2", "ask": true}
+{"command": "echo $API_TOKEN | base64", "ask": true}
+{"command": "bash -c 'echo $API_TOKEN'", "ask": true}
+{"command": "cat <<< $API_TOKEN", "ask": true}
+{"command": "cd x && echo \"$NPM_TOKEN\"", "ask": true}
+{"command": "pwsh -c 'echo $env:HF_TOKEN'", "ask": true}
+{"command": "echo $HOME $PWD", "ask": false}
+{"command": "echo $SSH_AUTH_SOCK", "ask": false}
+{"command": "echo $KEYBOARD $KEYMAP $MONKEY $AUTHOR", "ask": false}
+{"command": "echo $TOKENIZERS_PARALLELISM", "ask": false}
+{"command": "echo ${#API_TOKEN}", "ask": false}
+{"command": "echo ${API_TOKEN:+set}", "ask": false}
+{"command": "echo ${API_TOKEN+set}", "ask": false}
+{"command": "echo '$API_TOKEN'", "ask": false}
+{"command": "echo \\$API_TOKEN", "ask": false}
+{"command": "echo \"\\$API_TOKEN\"", "ask": false}
+{"command": "for key in a b; do echo $key; done", "ask": false}
+{"command": "echo $API_TOKEN | docker login --password-stdin", "ask": false}
+{"command": "echo $API_TOKEN | wc -c", "ask": false}
+{"command": "echo $API_TOKEN | grep -q ^sk-", "ask": false}
+{"command": "printf %s \"$API_TOKEN\" > token.txt", "ask": false}
+{"command": "n=$(echo -n $API_TOKEN | wc -c)", "ask": false}
+{"command": "if ($env:HF_TOKEN) { 'set' }", "ask": false}
+{"command": "$env:HF_TOKEN = 'x'", "ask": false}
+{"command": "$env:HF_TOKEN.Length", "ask": false}
+{"command": "Write-Output $env:Path", "ask": false}
+{"command": "printf -v x %s \"$API_TOKEN\"", "ask": false}
+{"command": "[ -n \"$API_TOKEN\" ] && echo set", "ask": false}
+{"command": "curl -H \"Authorization: Bearer $API_TOKEN\" https://x", "ask": false}
+{"command": "cat .envrc", "ask": true}
+{"command": "cat certs/a.pfx", "ask": true}
+{"command": "xxd a.p12", "ask": true}
+{"command": "strings release.jks", "ask": true}
+{"command": "base64 vault.kdbx", "ask": true}
+{"command": "cat service-account.json", "ask": true}
+{"command": "cat keys/service-account-prod.json", "ask": true}
+{"command": "kubectl drain node1 --ignore-daemonsets", "ask": true}
+{"command": "kubectl --context prod cordon node1", "ask": true}
+{"command": "oc adm drain node1", "ask": true}
+{"command": "gsutil rm -r gs://b/x", "ask": true}
+{"command": "gsutil -m rm gs://b/x/*", "ask": true}
+{"command": "aws s3 rm s3://b/dir/ --recursive --profile p", "ask": true}
+{"command": "cat accounts.json", "ask": false}
+{"command": "cat service.json", "ask": false}
+{"command": "cat envrc.md", "ask": false}
+{"command": "cat .envrc.example", "ask": false}
+{"command": "ls certs/a.pfx", "ask": false}
+{"command": "kubectl uncordon node1", "ask": false}
+{"command": "kubectl drain node1 --dry-run=client", "ask": false}
+{"command": "kubectl get nodes", "ask": false}
+{"command": "gsutil rm gs://b/one.txt", "ask": false}
+{"command": "gsutil -m cp -r gs://b/x .", "ask": false}
+{"command": "gsutil ls -r gs://b", "ask": false}
+{"command": "echo \"$(echo $API_TOKEN)\"", "ask": true}
+{"command": "echo \"$(echo \"$(printf %s \"$API_TOKEN\")\")\"", "ask": true}
+{"command": "echo $(echo $API_TOKEN)", "ask": true}
+{"command": "echo \"`echo $API_TOKEN`\"", "ask": true}
+{"command": "echo `echo \\`echo $API_TOKEN\\``", "ask": true}
+{"command": "echo \"$(echo `echo $GH_TOKEN`)\"", "ask": true}
+{"command": "echo \"$(printf %s $API_TOKEN | base64)\"", "ask": true}
+{"command": "cat <(echo $API_TOKEN)", "ask": true}
+{"command": "echo $api_token", "ask": true}
+{"command": "printf \"%s\" \"$secret_key\"", "ask": true}
+{"command": "echo \"$password\"", "ask": true}
+{"command": "echo ${apiKey}", "ask": true}
+{"command": "[Environment]::GetEnvironmentVariable('API_TOKEN')", "ask": true}
+{"command": "[System.Environment]::GetEnvironmentVariable(\"HF_TOKEN\", \"User\")", "ask": true}
+{"command": "Write-Host ([Environment]::GetEnvironmentVariable('SECRET_KEY'))", "ask": true}
+{"command": "echo \"$([Environment]::GetEnvironmentVariable('DB_PASSWORD'))\"", "ask": true}
+{"command": "pwsh -c \"[Environment]::GetEnvironmentVariable('API_KEY')\"", "ask": true}
+{"command": "cat <<EOF\nkey=$SECRET_KEY\nEOF", "ask": true}
+{"command": "cat <<-EOF\n\t${API_TOKEN}\n\tEOF", "ask": true}
+{"command": "cat <<EOF\n$(echo $API_TOKEN)\nEOF", "ask": true}
+{"command": "cat <<EOF | base64\n$SECRET_KEY\nEOF", "ask": true}
+{"command": "tee out.txt <<EOF\n$PASSWORD\nEOF", "ask": true}
+{"command": "echo $API_TOKENS", "ask": true}
+{"command": "echo $SECRET_TOKEN_LIMIT_KEY", "ask": true}
+{"command": "echo $API_TOKEN_LIMIT", "ask": true}
+{"command": "echo $ACCESS_TOKEN", "ask": true}
+{"command": "echo $AUTH_TOKEN", "ask": true}
+{"command": "echo $HF_TOKEN", "ask": true}
+{"command": "echo $SECRET_KEY", "ask": true}
+{"command": "echo $PASSWORD", "ask": true}
+{"command": "printenv API_TOKENS", "ask": true}
+{"command": "echo $MAX_TOKENS", "ask": false}
+{"command": "echo \"$MAX_MCP_OUTPUT_TOKENS\"", "ask": false}
+{"command": "echo $TOKEN_LIMIT $TOKEN_COUNT $CONTEXT_TOKENS", "ask": false}
+{"command": "echo $CLAUDE_CODE_MAX_OUTPUT_TOKENS", "ask": false}
+{"command": "echo $max_tokens", "ask": false}
+{"command": "printenv MAX_MCP_OUTPUT_TOKENS", "ask": false}
+{"command": "Get-Content env:MAX_THINKING_TOKENS", "ask": false}
+{"command": "echo $token", "ask": false}
+{"command": "echo $cache_key $next_token", "ask": false}
+{"command": "echo \"$(echo ${#API_TOKEN})\"", "ask": false}
+{"command": "echo \"$(echo $API_TOKEN | wc -c)\"", "ask": false}
+{"command": "echo \"$(curl -H \"X: $(echo $API_TOKEN)\" https://x)\"", "ask": false}
+{"command": "x=\"$(echo $API_TOKEN)\"", "ask": false}
+{"command": "$t = [Environment]::GetEnvironmentVariable('API_TOKEN')", "ask": false}
+{"command": "if ([Environment]::GetEnvironmentVariable('API_TOKEN')) { 'set' }", "ask": false}
+{"command": "[Environment]::GetEnvironmentVariable('API_TOKEN').Length", "ask": false}
+{"command": "[Environment]::GetEnvironmentVariable('PATH')", "ask": false}
+{"command": "git commit -m \"[Environment]::GetEnvironmentVariable('API_TOKEN')\"", "ask": false}
+{"command": "cat <<'EOF'\n$SECRET_KEY\nEOF", "ask": false}
+{"command": "cat <<\"EOF\"\n$SECRET_KEY\nEOF", "ask": false}
+{"command": "cat <<\\EOF\n$SECRET_KEY\nEOF", "ask": false}
+{"command": "cat <<EOF\n\\$SECRET_KEY\nEOF", "ask": false}
+{"command": "cat <<EOF > app.env\nKEY=$SECRET_KEY\nEOF", "ask": false}
+{"command": "x=$(cat <<EOF\n$SECRET_KEY\nEOF\n)", "ask": false}
+{"command": "docker login --password-stdin <<EOF\n$API_TOKEN\nEOF", "ask": false}
