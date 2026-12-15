@@ -5,7 +5,20 @@ Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates 
 ## Unreleased
 - **Renamed to claude-code-workbench:** docs, installer header, the marketplace name and the GitHub repository (`nkangmin/claude-code-workbench`; the old address redirects). The plugin id `starter-kit` is unchanged. A marketplace added under the old name has to be added again (`starter-kit@claude-code-workbench`).
 - **Work modes (from claude-code-work-modes):** `/coding`, `/document`, `/research`, `/data`, `/mode-undo`, `/mode-reset`, installed with `install.py --apply --modes`. The backup, undo and reset engine is now Python (`mode_backup.py`). Modes use a local preset and search the web only with `--refresh` (7-day cache). The `work-modes-guide` plugin and the old fallback were not carried over.
-- **Mode-aware rules:** in document, research and data modes the session hook adds only the non-coding rules; `tools/diagnose.py` shows the active mode. `install.py` users get the static rules in `CLAUDE.md`, so this saves nothing for them.
+- **Mode-aware rules:** `CLAUDE.md` from `install.py` now holds only the common rules and a marker. The session hook adds the block for the mode in `~/.claude/mode` (coding when unset) at startup, `/clear` and compaction, in Korean when the installed rules are Korean; plugin users get the common rules and the mode block. An older install keeps working, but the hook adds no mode block: run `--uninstall`, then `--apply` (with the same options). `tools/diagnose.py` shows the active mode.
+- **Mode helper scripts:** `--apply --modes` also installs `code_map.py` (coding), `doc_lint.py` (document), `research_ledger.py` (research) and `data_profile.py` (data).
+- **`/mode-reset`:** takes `--dry-run`, `--include-orphans` and `--clear-cache`, reports orphans and conflicts and never overwrites; `/mode-undo` reverses a reset (a cleared cache is not restored).
+- **Protected skills:** mode switches no longer move `/fix`, `/check`, `/idea` or `hf-models`; the skill listing marks protected names with the same case-insensitive match that moves use.
+- **Read guard:** `.csv`, `.tsv`, `.ndjson`, `.har` and `.trace` files are held to the 8 KB limit in every mode; data mode adds `.sql` and `.json` and points to `data_profile.py`. Ranged reads still pass.
+- **Stop gate (opt-in):** counts `.md`, `.txt` and `.rst` edits in document mode.
+- **`tools/doctor.py`:** read-only health audit of the installed hooks, `autoCompactWindow` overrides, mode records and project secret safety (`--claude-dir`, `--project`, `--json`).
+- **Orchestrator:** `/orchestrate` and `chief-orchestrator` list what never to do and the team for each work mode.
+- **Syntax check hook:** `playbook_fast_check.py` checks each edited Python, JSON or Markdown file (disable name `fastcheck`).
+- **Read guard:** also refuses one duplicate read of an unchanged range, and highly repetitive files without a limit.
+- **Stop gate:** only a test, build, lint or script counts as verification.
+- **Context note and nudge:** estimated replies between resets (`playbook_math.py`, `PLAYBOOK_HANDOFF_COST`; not measurements) and one early warning from 40k; the failure nudge speaks once per streak and hands off to a fresh debugger.
+- **Agent isolation (opt-in):** non-coding modes may move coding agents to `agents-off/`; `/mode-reset --include-orphans` restores unrecorded ones.
+- **Diagnostics:** `tools/diagnose.py` adds "Quantitative efficiency"; fan-out stays capped at 4 implementers.
 - **Removed:** the `directory/` lite plugin, its marketplace entry and its test.
 - **Small tasks:** the session rules give L1 a short path (read once, edit, one test run, short report). Guards and verification rules are unchanged.
 - **Vague-request hook:** also catches "improve performance" and "디자인 좀 바꿔줘".

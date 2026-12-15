@@ -93,6 +93,29 @@ class Coach(unittest.TestCase):
             self.assertIn(text, rules)
         self.assertLess(len(rules), 2100)
 
+    def test_every_mode_block_stays_under_the_budget_in_both_languages(self):
+        import playbook_session as ps
+        self.assertEqual(set(ps.EN), set(ps.KO))
+        for mode in ps.EN:
+            for table in (ps.EN, ps.KO):
+                with self.subTest(mode=mode, ko=table is ps.KO):
+                    text = ps.CORE + "\n" + ps.mode_rules(mode, table) + "\n" + ps.COACH
+                    self.assertLess(len(text), 2200)
+                    self.assertIn(ps.TOOLS[mode], text)
+
+    def test_installed_rules_get_only_the_mode_block_in_their_language(self):
+        config = temp_dir(self)
+        env = {"CLAUDE_CONFIG_DIR": str(config), "PLAYBOOK_COACH": "0"}
+        with mock.patch("sys.stdout", io.StringIO()):
+            install.main(["--claude-dir", str(config), "--apply", "--modes", "--lang", "ko"])
+        hook = config / "hooks" / "playbook_session.py"
+        self.assertIn("작업 모드: coding", run(hook, env=env))
+        (config / "mode").write_text("data\n", encoding="utf-8")
+        text = run(hook, env=env)
+        self.assertIn("작업 모드: data", text)
+        self.assertNotIn("Playbook rules", text)
+        self.assertIn("data_profile.py", text)
+
     def test_rules_include_the_contract_line(self):
         self.assertIn("stated contract", run(SESSION, env={"CLAUDE_CONFIG_DIR": str(temp_dir(self))}))
 

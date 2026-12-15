@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""PostToolUseFailure(Bash) hook: after 3 failed Bash calls in a row, tell Claude
-to stop retrying and change approach (idea from token-optimizer).
+"""PostToolUseFailure(Bash) hook: when a run of failed Bash calls looks stuck (by
+default the 3rd in a row) or its errors alternate, tell Claude once per run to stop
+retrying and hand the error to a debugger (idea from token-optimizer). Errors are
+compared as hashes held in memory only.
 
 The streak is counted from the session log, so no state file and no hook on
 successful calls are needed. Silent otherwise. Turn off with
 PLAYBOOK_DISABLED_HOOKS=nudge.
 """
+import hashlib
 import json
 import os
 import re
 import sys
 
+from playbook_math import bayesian_stuck_prob, damping_state
+
 LIMIT = 3
+STUCK = 0.8  # P(stuck) from which to speak: crossed at the 3rd failure with the model's defaults
 # The form playbook_trim_tests.wrap() gives a command; its random key differs on every run.
 WRAPPED = re.compile(r'set -o pipefail; (.*) 2>&1 \| "[^"]*" "[^"]*playbook_trim_tests\.py" --collect \w+; .*')
-TEXT = ("Playbook: %d Bash calls in a row have failed. Stop retrying variations. "
-        "Read the error, find the cause, and change approach, or ask the user.")
+TEXT = ("Playbook: %d Bash calls in a row have failed (%s). Stop blind retries: send ONLY the error tail "
+        "and path:line to a fresh debugger subagent.")
 
 SAME = ("Playbook: the same command failed twice. Do not run it again unchanged: find the cause first "
         "(for a failing test, hand only the error output to the debugger agent).")
@@ -46,17 +52,50 @@ def blocks(items, role):
                     yield block
 
 
-def streak(items, current=None):
-    """Failed Bash results in a row at the end of the log, plus the current failure."""
+def failures(items, current=None):
+    """The failed Bash results at the end of the log, oldest first, without the current call."""
     bash = {b.get("id") for b in blocks(items, "assistant") if b.get("type") == "tool_use" and b.get("name") == "Bash"}
     results = [b for b in blocks(items, "user") if b.get("type") == "tool_result" and b.get("tool_use_id") in bash
                and b.get("tool_use_id") != current]
-    count = 1
+    run = []
     for result in reversed(results):
         if result.get("is_error") is not True or "doesn't want to proceed" in str(result.get("content")):
             break
-        count += 1
-    return count
+        run.append(result)
+    return run[::-1]
+
+
+def streak(items, current=None):
+    """Failed Bash results in a row at the end of the log, plus the current failure."""
+    return len(failures(items, current)) + 1
+
+
+def signature(error):
+    """Hash of the last lines of an error, without what differs from run to run."""
+    if isinstance(error, list):
+        error = "\n".join(str(b.get("text", "")) for b in error if isinstance(b, dict))
+    lines = [x.strip() for x in str(error or "").splitlines()]
+    lines = [x for x in lines if x and "full output:" not in x and not x.lower().startswith("exit code")]
+    tail = re.sub(r"0x[0-9a-f]+|\d+", "N", "\n".join(lines[-5:]).lower())
+    return hashlib.sha256(tail.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def verdict(signatures):
+    """Why to stop retrying after these failures in a row, or None."""
+    if damping_state(signatures) == "oscillating":
+        return "the errors alternate"
+    p = bayesian_stuck_prob(len(signatures))
+    return "stuck probability about %d%%, estimated" % round(100 * p) if p >= STUCK else None
+
+
+def directive(signatures):
+    """The text for the failure that first makes the run look stuck, else None.
+
+    Also returns whether an earlier failure of the same run already did, so nothing is said twice.
+    """
+    spoken = any(verdict(signatures[:n]) for n in range(1, len(signatures)))
+    why = None if spoken else verdict(signatures)
+    return (TEXT % (len(signatures), why) if why else None), spoken
 
 
 def unwrap(command):
@@ -86,12 +125,14 @@ def main():
         if data.get("is_interrupt") or data.get("tool_name", "Bash") != "Bash":
             return 0
         items = entries(data["transcript_path"])
-        count = streak(items, data.get("tool_use_id"))
+        earlier = failures(items, data.get("tool_use_id"))
+        text, spoken = directive([signature(r.get("content")) for r in earlier] + [signature(data.get("error"))])
         command = (data.get("tool_input") or {}).get("command")
         again = bool(command) and repeated(items, command, data.get("tool_use_id"))
     except Exception:
         return 0
-    text = TEXT % count if count >= LIMIT and count % LIMIT == 0 else SAME if again else None
+    if not text and not spoken and again:
+        text = SAME
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUseFailure",
                                                  "additionalContext": text}}))

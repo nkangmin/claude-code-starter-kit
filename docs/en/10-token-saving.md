@@ -9,6 +9,8 @@ python3 tools/token_report.py
 ```
 It prints daily calls, input and output tokens from `~/.claude/projects/`, with cache writes and reads shown apart. New tool output is written to the cache at a higher price than a cache read, so cutting output saves more cost than tokens: [caveman](https://github.com/JuliusBrussee/caveman) reports 16.3% less input but 42.9% lower cost from 57.2% fewer cache writes (its own run, 32 tasks).
 
+`python3 tools/diagnose.py` adds a "Quantitative efficiency" section (reread tax, cache hit ratio, cost index, signal to noise, replies per session, duplicate reads). Lines marked "estimate" come from the models in [playbook_math.py](../../setup/hooks/playbook_math.py), not from measurement.
+
 **Measured** (CLI, one machine, startup size only)
 - First request: about 34,200 → 15,500 tokens. Repeated measurements vary by a few thousand.
 - `/context` right after start: 23.8k → 11.4k. Compaction window: 1M → 150k.
@@ -18,7 +20,7 @@ It prints daily calls, input and output tokens from `~/.claude/projects/`, with 
 **Long sessions** (2026-12-05, one machine, main-session logs)
 - Every turn rereads the whole context. In this kit's own long session, 40.5% of context since the last compaction was the assistant's own Bash command text (long heredoc edits) and 21.5% their output.
 - Across 156 past main sessions, Bash/Write/Edit inputs over 2,000 characters were 17.0% of all logged characters, and the part of each call's input above 100k tokens was 64.1% of all input tokens.
-- The context note hook ([13](13-install.md)): above 100k context tokens, and again at every 50k more, it adds one line before Claude reads the prompt with the size, a reminder that every turn rereads it, and a suggestion to run `/handoff` then `/clear` if the prompt starts a different task, otherwise to give bulky writes to a subagent and keep command output short. Silent below 100k; levels reset after `/clear` or compaction.
+- The context note hook ([13](13-install.md)): above 100k context tokens, and again at every 50k more, it adds one line before Claude reads the prompt with the size, a reminder that every turn rereads it, and a suggestion to run `/handoff` then `/clear` if the prompt starts a different task, otherwise to give bulky writes to a subagent and keep command output short. Silent below 100k apart from one early warning from 40k when failed and long output dominates; levels reset after `/clear` or compaction. The note also estimates replies between resets ([13](13-install.md)); that figure is a model, not a measurement.
 - Replayed on the same logs it would have spoken on 89 of 606 prompts (14.7%); 17 sessions reached 100k. A resumed headless session with the threshold lowered to 1000 received "Context is about 31k tokens...".
 - One rule line matches it: edit with the shortest unique anchor, give long writes (docs, many files) to a subagent, cap command output, and suggest `/handoff` then `/clear` when an unrelated task starts.
 

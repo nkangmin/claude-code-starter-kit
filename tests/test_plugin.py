@@ -79,7 +79,7 @@ class Structure(unittest.TestCase):
                     self.assertEqual(len({a or b for a, b in files}), 1)
                     named.add(files[0][0])
         self.assertTrue(all((SETUP / "hooks" / n).is_file() for n in named))
-        self.assertEqual(named, set(install.HOOKS) - {"playbook_stop.py"} | {"playbook_session.py"})
+        self.assertEqual(named, set(install.HOOKS) - {"playbook_stop.py", "playbook_math.py"} | {"playbook_session.py"})
 
     @unittest.skipIf(os.name == "nt", "needs a POSIX shell on PATH")
     def test_plugin_command_falls_back_when_python3_is_missing(self):

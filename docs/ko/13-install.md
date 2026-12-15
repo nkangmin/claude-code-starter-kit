@@ -23,6 +23,11 @@ python3 install.py --check
 ```
 `~/.claude`가 이 저장소와 다른 곳(훅 파일, `settings.json`에 빠진 훅, 오래되었거나 고친 규칙 블록)을 보고하고, 하나라도 있으면 종료 코드 1. 아무것도 쓰지 않는다.
 
+```bash
+python3 tools/doctor.py
+```
+읽기 전용 상태 점검: 훅이 어디서 오는지(플러그인과 `install.py`가 겹치는지), 설치된 파일, `autoCompactWindow` 덮어쓰기, 모드 기록, 프로젝트의 `.env` 보호와 git이 추적하는 비밀로 보이는 파일 이름. 실패가 있으면 종료 코드 1. `--claude-dir`, `--project`, `--json`.
+
 ## 플러그인 (훅, 규칙, 에이전트, 스킬)
 `install.py` 대신 Claude Code 플러그인으로 설치할 수 있다:
 ```text
@@ -30,9 +35,9 @@ python3 install.py --check
 ```
 셸에서는 `claude plugin marketplace add nkangmin/claude-code-workbench` 뒤 `claude plugin install starter-kit@claude-code-workbench`.
 
-- 훅: 명령 가드, 읽기·Grep 상한, 테스트·빌드 출력 자르기, 반복 실패 넛지, 컨텍스트 알림, 모호한 요청 확인, 압축 뒤 진행 파일 다시 넣기([hooks.json](../../setup/hooks/hooks.json)).
-- 규칙: 플러그인의 `CLAUDE.md`는 불러지지 않으므로 SessionStart 훅이 짧은 규칙을 넣는다. `install.py`가 이미 넣었으면 조용히 있는다.
-- 에이전트 8개([22](22-orchestrator.md)), 스킬 `/starter-kit:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`.
+- 훅: 명령 가드, 읽기·Grep 상한, 테스트·빌드 출력 자르기, 반복 실패 넛지, 편집 뒤 문법 검사, 컨텍스트 알림, 모호한 요청 확인, 압축 뒤 진행 파일 다시 넣기([hooks.json](../../setup/hooks/hooks.json)).
+- 규칙: 플러그인의 `CLAUDE.md`는 불러지지 않으므로 SessionStart 훅이 공통 규칙과 현재 작업 모드의 규칙을 넣는다.
+- 에이전트 8개([22](22-orchestrator.md)), 스킬 `/starter-kit:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`, `fix`, `check`, `idea`, 작업 모드 명령 `coding`, `document`, `research`, `data`, `mode-undo`, `mode-reset`.
 - deny 규칙과 설정은 플러그인이 더하지 못한다(`/start`가 `.env` 보호가 없거나 git이 이미 비밀 파일을 추적하면 알려 준다).
 - **플러그인과 `install.py` 중 하나만 쓴다.** 둘 다 쓰면 훅이 두 번 돈다.
 - Windows: 훅은 bash에서 `python3`, `python`, `py -3` 순으로 시도한다. Git Bash가 없으면 플러그인 훅이 돌지 않으니 `install.py`를 쓴다. 자르기 훅은 Bash 도구만 바꿔 쓰고 PowerShell은 바꾸지 않는다. Windows에서 직접 확인하지는 않았다.
@@ -50,21 +55,22 @@ python3 install.py --check
 - 제거는 설치기가 더한 것만 지운다(`~/.claude/playbook-manifest.json`에 기록). 나중에 바꾼 값은 남는다.
 - `settings.json`이나 `CLAUDE.md`가 심볼릭 링크면 링크를 유지하고 대상 파일에 쓴다. 설치 뒤 `CLAUDE.md`를 고치지 않았으면 제거하면 원래 바이트 그대로 돌아온다. `settings.json`은 JSON을 다시 쓰므로 서식은 달라질 수 있다.
 - JSON이 잘못됐거나, 같은 이름의 훅 파일이 설치기가 넣은 것이 아니면 아무것도 바꾸지 않고 멈춘다.
-- 다시 실행해도 기존 `CLAUDE.md` 블록은 갱신하지 않는다. 언어를 바꾸거나 새 규칙을 받으려면 먼저 제거한다.
+- 다시 실행해도 기존 `CLAUDE.md` 블록은 갱신하지 않는다. 언어를 바꾸거나 새 규칙을 받으려면 먼저 제거한다. 모드 분리 전의 블록(표식 없음)에는 모든 규칙이 있으므로, `--uninstall` 뒤 `--apply`를 하기 전까지 세션 훅은 모드 규칙을 넣지 않는다.
 
 ## 안전 프로필 (기본)
 | 더하는 것 | 목적 | 주의할 점 |
 |---|---|---|
-| `CLAUDE.md`의 짧은 규칙 | 근거로 검증, 외부 글은 자료, 필요한 것만 읽기, 작업 크기에 맞는 에이전트 구성([12](12-model-selection.md)) | 세션마다 수백 토큰 |
+| `CLAUDE.md`의 짧은 공통 규칙. 현재 모드의 규칙은 세션 훅이 넣는다 | 근거로 검증, 외부 글은 자료, 필요한 것만 읽기, L3 승인 게이트, 모델을 명시한 짧은 서브에이전트 지시([12](12-model-selection.md)) | 세션마다 수백 토큰 |
 | `permissions.deny`: `Read(**/.env)`, `Read(~/.ssh/**)`, `Read(~/.aws/**)` | 비밀을 대화 밖에 둔다 | Claude는 파일 도구로 이 파일을 읽거나 고칠 수 없다. Bash에서는 가드가 `cat .env`, `~/.ssh`, `~/.aws` 전에 묻는다. 스스로 파일을 여는 스크립트는 막지 못한다 |
-| [playbook_guard.py](../../setup/hooks/playbook_guard.py) | 재귀 삭제, 강제 푸시, `reset --hard`, `clean -f`, `find -delete` / `-exec rm`, 커밋 안 한 변경 버리기(`checkout -- .`, `restore`), 원격 브랜치 삭제, `stash drop`/`clear`, `branch -D`, 내려받아 실행(셸이나 인자 없는 `python`/`perl`/`ruby`/`node`로), `dd of=/dev/...`, `mkfs`, `shred`, `shutil.rmtree`, `rsync --delete`, `sudo`, 셸로 `.env`, `.ssh`, `.aws`, `.gnupg`, `.netrc`, Docker·`gh` 인증 파일 읽기 전에 묻는다 | 지켜보지 않는 `claude -p`는 답할 수 없어 거부된다. 패턴은 피해 갈 수 있다. 따옴표 안 글자, heredoc 본문, `#` 주석은 무시하지만, heredoc 본문 밖에서 명령이 글자를 코드로 실행하거나(`bash`, `sh -c`, `eval`, `ssh`, `trap`, `xargs`, `-c` 등, 이름을 따옴표로 감싸도) 작은따옴표 밖에서 명령 치환(`$(`, 백틱)을 쓰면 원문 그대로 검사한다. 큰따옴표 안 `"$HOME/..."`은 실제 경로로 펼쳐지므로 검사한다. `/tmp/`, `/private/tmp/`, `/var/folders/`, `$TMPDIR/` 아래만 지우는 평범한 `rm -r`은 묻지 않는다 |
+| [playbook_guard.py](../../setup/hooks/playbook_guard.py) | 재귀 삭제, 강제 푸시, `reset --hard`, `clean -f`, `find -delete` / `-exec rm`, 커밋 안 한 변경 버리기(`checkout -- .`, `restore`), 원격 브랜치 삭제, `stash drop`/`clear`, `branch -D`, 내려받아 실행(셸이나 인자 없는 `python`/`perl`/`ruby`/`node`로), `dd of=/dev/...`, `mkfs`, `shred`, `shutil.rmtree`, `rsync --delete`, `sudo`, 셸로 `.env`, `.ssh`, `.aws`, `.gnupg`, `.netrc`, Docker·`gh` 인증 파일 읽기 전에 묻는다. DB 클라이언트에 보내는 파괴적 SQL, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, 배포 명령, DB 초기화, 패키지 공개, 비밀 키 파일 읽기, 환경 변수 덤프도 묻는다(파일에서 읽는 SQL과 인터프리터가 실행하는 코드는 보지 못한다) | 지켜보지 않는 `claude -p`는 답할 수 없어 거부된다. 패턴은 피해 갈 수 있다. 따옴표 안 글자, heredoc 본문, `#` 주석은 무시하지만, heredoc 본문 밖에서 명령이 글자를 코드로 실행하거나(`bash`, `sh -c`, `eval`, `ssh`, `trap`, `xargs`, `-c` 등, 이름을 따옴표로 감싸도) 작은따옴표 밖에서 명령 치환(`$(`, 백틱)을 쓰면 원문 그대로 검사한다. 큰따옴표 안 `"$HOME/..."`은 실제 경로로 펼쳐지므로 검사한다. `/tmp/`, `/private/tmp/`, `/var/folders/`, `${TMPDIR:?}/` 아래만 지우는 평범한 `rm -r`은 묻지 않는다 |
 | [playbook_trim_tests.py](../../setup/hooks/playbook_trim_tests.py) | 테스트·빌드·린트·타입 검사 명령(npm·pnpm·yarn, vitest, jest, pytest, unittest, mypy, ruff, tsc, eslint, next build, go, cargo, dotnet, msbuild, maven, gradle 등)의 긴 출력을 줄인다. 성공은 마지막 15줄, 실패는 핵심 오류 줄과 마지막 80줄. 전체 로그는 나만 읽을 수 있는 임시 파일에 남고 경로가 출력된다 | watch 모드, 백그라운드 실행, 파이프·리다이렉션·`&&` 같은 복합 명령, `--help`·목록 출력, PowerShell에는 적용하지 않는다. 바뀐 명령은 allow 규칙에 맞지 않으므로, `default`·`acceptEdits`·`dontAsk` 모드에서는 원래 명령이 이미 내 allow 규칙에 맞고(프로젝트·local 규칙은 신뢰한 폴더에서만 인정), deny·ask 규칙에 걸리지 않고, 조직 관리 정책이 감지되지 않을 때만 훅이 "allow"로 답한다. deny 규칙은 바뀐 명령에도 적용된다. 그 밖에는 확인창이 뜰 수 있다. 따옴표나 글롭 문자가 든 명령은 자동 허용하지 않고, `dontAsk`에서는 허용할 수 없는 명령을 바꾸지 않는다. 감지하는 정책은 `managed-settings.json`과 `managed-settings.d/`, macOS MDM plist, Windows 정책 레지스트리(HKLM·HKCU), 설정 폴더의 서버 관리 캐시(`remote-settings.json`)다. 아직 캐시되지 않은 서버 정책, 게이트웨이, WSL에서의 Windows 레지스트리는 감지하지 못한다. headless `claude -p`는 이렇게 허용되거나 권한 모드가 `auto`나 `bypassPermissions`일 때만 바꿔 쓴다 |
-| [playbook_nudge.py](../../setup/hooks/playbook_nudge.py) (`PostToolUseFailure`) | 같은 명령이 두 번 실패하면 원인부터 찾으라고, Bash가 연속 3번 실패하면 접근을 바꾸라고 알린다 | 세션 기록에서 판단한다. 아니면 조용하다 |
-| [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read\|Grep\|Glob`) | offset·limit 없이 20KB가 넘는 텍스트 파일 Read를 막고 검색 뒤 범위 읽기를 요구한다. 로그·lock·생성·빌드 출력 파일은 8KB부터. `head_limit` 없는 Grep 내용 출력은 100줄. Claude Code가 이미 Glob을 경로 100개로 자르므로, 전부 맞는 패턴(`*`, `**`, `**/*`, `**/*.*`)만, 검색하는 폴더에 `node_modules`, `dist`, `build`, `.next`, `.venv`, `venv`, `target`, `__pycache__`가 있을 때 거절한다 | limit을 주면 일부러 읽을 수 있다(1MB가 넘으면 통째로 읽지 말라고 한다). 이미지, PDF, 노트북은 통과. 측정은 [10](10-token-saving.md) |
-| [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | 컨텍스트가 100k 토큰을 넘으면, 그리고 50k 늘 때마다 다시 알린다. 단계가 오를수록 강해진다: 100k는 작업 나누기, 150k는 서브에이전트에 맡기고 단계 끝에 `/compact`나 `/handoff`, 200k부터는 큰 일을 시작하지 말고 `/handoff` 뒤 `/clear`. 사용자에게도 한 줄을 보여 준다 | 크기는 기록에서 마지막 메인 세션 응답의 사용량(입력 + 캐시 읽기 + 캐시 생성). 100k 아래에서는 조용하고 `/clear`나 압축 뒤에는 단계가 처음으로 돌아간다. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP`로 숫자를 바꾼다. 측정은 [10](10-token-saving.md) |
+| [playbook_nudge.py](../../setup/hooks/playbook_nudge.py) (`PostToolUseFailure`) | 같은 명령이 두 번 실패하면 원인부터 찾으라고 알린다. Bash 연속 실패가 막힌 것으로 보이거나(기본값으로 3번째) 오류가 번갈아 나오면, 재시도를 멈추고 오류 끝부분과 path:line만 새 `debugger`에 넘기라고 연속 실패당 한 번 알린다 | 세션 기록에서 판단한다. 아니면 조용하다 |
+| [playbook_read_guard.py](../../setup/hooks/playbook_read_guard.py) (`PreToolUse`, `Read\|Grep\|Glob`) | offset·limit 없이 20KB가 넘는 텍스트 파일 Read를 막고 검색 뒤 범위 읽기를 요구한다. 로그·lock·생성·빌드 출력 파일과 `.csv`, `.tsv`, `.ndjson`, `.har`, `.trace`는 8KB부터(data 모드는 `.sql`, `.json`도 해당하며 `data_profile.py`를 안내한다). 더 작아도 반복이 아주 심한 파일(12KB 초과, 소스 코드 제외)은 막는다. 한 세션에서 바뀌지 않은 같은 범위를 두 번 읽으면 한 번 거절하고, 같은 호출을 다시 하면 통과한다. `head_limit` 없는 Grep 내용 출력은 100줄. Claude Code가 이미 Glob을 경로 100개로 자르므로, 전부 맞는 패턴(`*`, `**`, `**/*`, `**/*.*`)만, 검색하는 폴더에 `node_modules`, `dist`, `build`, `.next`, `.venv`, `venv`, `target`, `__pycache__`가 있을 때 거절한다 | limit을 주면 일부러 읽을 수 있다(1MB가 넘으면 통째로 읽지 말라고 한다). 이미지, PDF, 노트북은 통과. 측정은 [10](10-token-saving.md) |
+| [playbook_fast_check.py](../../setup/hooks/playbook_fast_check.py) (`PostToolUse`, `Edit\|Write\|MultiEdit`) | 방금 고친 파일의 문법 검사: Python 파싱, JSON 로드, Markdown의 안 닫힌 코드 펜스. 줄과 열을 Claude에 알린다 | 읽기 전용, 통과하면 조용하다. 1MB 넘는 파일과 주석 있는 JSON은 건너뛴다. 끄는 이름: `fastcheck` |
+| [playbook_context.py](../../setup/hooks/playbook_context.py) (`UserPromptSubmit`) | 컨텍스트가 100k 토큰을 넘으면, 그리고 50k 늘 때마다 다시 알린다. 단계가 오를수록 강해진다: 100k는 작업 나누기, 150k는 서브에이전트에 맡기고 단계 끝에 `/compact`나 `/handoff`, 200k부터는 큰 일을 시작하지 말고 `/handoff` 뒤 `/clear`. 사용자에게도 한 줄을 보여 준다. 알림에는 초기화 사이 응답 수의 추정치가 붙는다. 40k~100k에서는 실패 출력과 긴 결과가 대부분이면 한 번 미리 경고한다 | 크기는 기록에서 마지막 메인 세션 응답의 사용량(입력 + 캐시 읽기 + 캐시 생성). 100k 아래에서는 그 경고 말고는 조용하고 `/clear`나 압축 뒤에는 단계가 처음으로 돌아간다. 추정치(`playbook_math.py`)는 측정이 아니라 모델이며, 여기 쓰는 인계 비용은 `PLAYBOOK_HANDOFF_COST`(기본 600000, 가정값)로 정한다. `PLAYBOOK_CONTEXT_FIRST`, `PLAYBOOK_CONTEXT_STEP`로 숫자를 바꾼다. 측정은 [10](10-token-saving.md) |
 | [playbook_scope.py](../../setup/hooks/playbook_scope.py) (`UserPromptSubmit`) | 파일을 말하지 않은 짧고 넓은 수정 요청("다 고쳐줘", "이거 좀 손봐줘", "여기에 로그인 기능 추가해줘")이면 목표, 바꿀 파일, 위험도를 먼저 말하고 묻게 한다 | 정규식이라 놓치거나 잘못 걸릴 수 있다 |
-| [playbook_session.py](../../setup/hooks/playbook_session.py) (`SessionStart`) | 코치 모드가 켜져 있으면 쉬운 말 안내를 더한다. 플러그인에서는 짧은 규칙도 넣는다 | 코치 모드는 `/start`가 켜고 `/start off`가 끈다(`--agents` 필요). `PLAYBOOK_COACH=1`/`0`이 우선한다 |
-| [playbook_compact.py](../../setup/hooks/playbook_compact.py) (`SessionStart`, `compact`) | 압축 뒤 프로젝트 루트의 `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` 중 처음 것을 다시 넣는다(끝 8,000자) | 규칙은 다시 넣지 않는다. `CLAUDE.md`는 압축 뒤 이미 다시 읽힌다. 파일이 없으면 조용하다 |
+| [playbook_session.py](../../setup/hooks/playbook_session.py) (`SessionStart`) | 시작·`/clear`·압축 때 `~/.claude/mode`의 모드(없으면 coding) 규칙을 넣는다. 설치한 규칙이 한국어면 한국어다. 플러그인에서는 공통 규칙도 넣는다. 코치 모드가 켜져 있으면 쉬운 말 안내를 더한다 | 코치 모드는 `/start`가 켜고 `/start off`가 끈다(`--agents` 필요). `PLAYBOOK_COACH=1`/`0`이 우선한다 |
+| [playbook_compact.py](../../setup/hooks/playbook_compact.py) (`SessionStart`, `compact`) | 압축 뒤 프로젝트 루트의 `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` 중 처음 것을 다시 넣는다(끝 8,000자) | 이 훅은 규칙을 넣지 않는다. `CLAUDE.md`는 압축 뒤 다시 읽히고 모드 규칙은 세션 훅이 다시 넣는다. 파일이 없으면 조용하다 |
 | `autoCompactWindow: 200000` | 대화가 1M까지 커지는 것을 막는다 | 오래된 세부가 요약된다 |
 | `MAX_MCP_OUTPUT_TOKENS: 12000` | 큰 MCP 결과를 제한한다 | 큰 결과가 나뉘어 온다. `install.py`만 정하며 플러그인은 정할 수 없다 |
 
@@ -72,13 +78,14 @@ python3 install.py --check
 [10](10-token-saving.md)의 표 전부. 기능(내장 스킬, workflows, Artifacts, claude.ai 동기화)을 빼므로 그 표를 먼저 읽는다. 이미 정한 키는 안전 프로필이 넣은 `autoCompactWindow`까지 그대로 둔다. 150000을 원하면 새 설정에 `--lean`으로 설치하거나 값을 고친다.
 
 ## `--stop-gate` (선택)
-[playbook_stop.py](../../setup/hooks/playbook_stop.py)를 더한다. 턴에서 코드 파일(`.md`, `.json` 같은 메모 제외)을 고치고 마지막 수정 뒤 명령을 하나도 안 돌렸으면, 확인을 돌리거나 검증 안 한 것을 말하라고 한 번 묻는다. 두 번 연속 막지는 않는다(`stop_hook_active`). 드물게 걸리고(아래) 늦을 수 있는 기록으로 판단해서 기본값이 아니다.
+[playbook_stop.py](../../setup/hooks/playbook_stop.py)를 더한다. 턴에서 코드 파일(`.md`, `.json` 같은 메모 제외. 단 document 모드는 `.md`, `.txt`, `.rst`도 센다)을 고치고 마지막 수정 뒤 테스트·빌드·린트·스크립트를 돌리지 않았으면(둘러보는 명령은 치지 않는다), 확인을 돌리거나 검증 안 한 것을 말하라고 한 번 묻는다. 두 번 연속 막지는 않는다(`stop_hook_active`). 드물게 걸리고(아래) 늦을 수 있는 기록으로 판단해서 기본값이 아니다.
 
 ## `--modes` (선택)
-`/coding`, `/document`, `/research`, `/data`, `/mode-undo`, `/mode-reset`과 스크립트 `mode_backup.py`를 `~/.claude/skills`에 복사한다. `--check`가 비교하고 `--uninstall`이 지운다. 모드 전환은 바꾸기 전에 `~/.claude/mode-backup.json`에 기록하고(이전 기록은 `mode-backup.history/`), 끈 스킬은 `skills-off/`로 옮기며, 이미 있는 폴더는 덮어쓰지 않는다. `--uninstall`은 이 기록과 옮긴 스킬을 그대로 두므로 먼저 `/mode-reset`을 실행한다.
+`/coding`, `/document`, `/research`, `/data`, `/mode-undo`, `/mode-reset`과 스크립트 `mode_backup.py`, 모드별 도우미(`code_map.py`, `doc_lint.py`, `research_ledger.py`, `data_profile.py`)를 `~/.claude/skills`에 복사한다. `--check`가 비교하고 `--uninstall`이 지운다. 모드 전환은 바꾸기 전에 `~/.claude/mode-backup.json`에 기록하고(이전 기록은 `mode-backup.history/`), 끈 스킬은 `skills-off/`로 옮기며, 이미 있는 폴더는 덮어쓰지 않는다. `/mode-reset`은 전환이 켠 것을 끄고, 옮긴 스킬을 되돌리고, 모드를 지운다. orphan과 충돌을 보고한다(`--include-orphans`는 기록 없는 스킬도 되돌리고, `--clear-cache`는 리서치 캐시를 지우고, `--dry-run`은 계획만 보여 준다). `/mode-undo`는 초기화도 되돌리지만 지운 캐시는 복구하지 않는다. `--uninstall`은 이 기록과 옮긴 스킬을 그대로 두므로 먼저 `/mode-reset`을 실행한다.
+`/document`, `/research`, `/data`는 `implementer`, `debugger`, `architect` 에이전트를 `agents-off/`로 옮길지 물을 수 있다(동의할 때만. `/coding`이 되돌리자고 제안하고, `--check`와 `--uninstall`은 옮긴 곳까지 따라간다). `/mode-reset --include-orphans`는 기록 없는 스킬과 에이전트도 되돌린다.
 
 ## `--agents` (선택)
-[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/chief-orchestrator.md`, `architect.md`, `debugger.md`, `guide.md`([22](22-orchestrator.md)), `agents/scout.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/orchestrate`, `/start`, `/safe-ask`, `/handoff`, `/kit-init`, `/hf-models` 스킬. `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `usage-line-mode`, `claude plugin install usage-line-mode@claude-code-usage-line-mode`로 설치). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
+[templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/chief-orchestrator.md`, `architect.md`, `debugger.md`, `guide.md`([22](22-orchestrator.md)), `agents/scout.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/orchestrate`, `/start`, `/safe-ask`, `/handoff`, `/kit-init`, `/hf-models`, `/fix`, `/check`, `/idea` 스킬. `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `usage-line-mode`, `claude plugin install usage-line-mode@claude-code-usage-line-mode`로 설치). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.
 
 ## 전체 구성 (만든 사람이 쓰는 그대로)
 이 킷을 만든 컴퓨터가 쓰는 구성이다. 단계마다 선택이다.
@@ -89,7 +96,7 @@ python3 install.py --check
 일부러 저장소에 넣지 않은 것: `~/.claude/CLAUDE.md`의 개인 줄, 테마·알림 설정, 로그인.
 
 ## 훅 끄기
-`PLAYBOOK_DISABLED_HOOKS`에 `guard`, `read`, `context`, `trim`, `nudge`, `scope`, `session`, `compact`, `stop` 또는 `all`을 넣는다. 예: `settings.json`의 `env`나 셸에서 `PLAYBOOK_DISABLED_HOOKS=nudge,stop`. 훅은 설치된 채로 아무것도 하지 않고 끝난다.
+`PLAYBOOK_DISABLED_HOOKS`에 `guard`, `read`, `context`, `trim`, `nudge`, `scope`, `session`, `compact`, `stop`, `fastcheck` 또는 `all`을 넣는다. 예: `settings.json`의 `env`나 셸에서 `PLAYBOOK_DISABLED_HOOKS=nudge,stop`. 훅은 설치된 채로 아무것도 하지 않고 끝난다.
 
 ## 일부러 넣지 않은 것
 - **샌드박스**(`sandbox.enabled`): Bash에 가장 강한 보호지만, 보통 도구를 막을 수 있고 Linux에서는 추가 패키지가 필요해 기본으로 켜지 않는다. [sandboxing 문서](https://code.claude.com/docs/en/sandboxing)와 [04](04-permissions-sandbox.md) 참고.

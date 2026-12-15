@@ -28,13 +28,15 @@ import tempfile
 
 KEEP_ALL, TAIL, FAILURES, WIDTH = 100, 80, 40, 400
 OK_KEEP_ALL, OK_TAIL, CONTEXT = 25, 15, 8
-RUNNERS = (r"npm test|npm run (?:test|build)|(?:pnpm|yarn) (?:test|build)|vitest|jest|pytest|mypy|ruff check|tsc|eslint"
+RUNNERS = (r"npm test|npm run (?:test|build|lint)|(?:pnpm|yarn)(?: run)? (?:test|build|lint)"
+           r"|vitest|jest|pytest|mypy|ruff check|tsc|eslint|golangci-lint run"
            r"|next build|(?:python3?|py) -m (?:pytest|unittest|mypy|ruff check)|go (?:test|build)"
            r"|cargo (?:test|build|check|clippy)|dotnet (?:test|build|publish)|(?i:msbuild)(?:\.exe)?"
-           r"|mvn (?:test|package|verify)|(?:\./)?gradlew? (?:test|build)")
+           r"|(?:\./)?mvnw?(?: clean| -[\w.=:-]+)* (?:test|package|verify|install)"
+           r"|(?:\./)?gradlew?(?: clean| -[\w.=:-]+)* (?:test|build|check)")
 PATTERN = re.compile(r"(?:(?:npx|poetry run|uv run) )?(?:%s)(?: [^;&|<>`$#\\\x00-\x1f]*)?" % RUNNERS)
 # Watch modes never end; help and listing output is what was asked for, so it is not cut.
-SKIP = re.compile(r"--watch|\b(?:tsc|vitest)\b.* -w(?: |$)"
+SKIP = re.compile(r"--watch|--continuous|\b(?:tsc|vitest)\b.* -w(?: |$)|\bgradlew?\b.* -t(?: |$)"
                   r"| (?:-h|--help|--version|--collect-only|--co|--showConfig|--print-config|--list[\w-]*)(?:[ =]|$)")
 NO_PROMPT = {"bypassPermissions", "auto"}  # headless runs rewrite only in these: nobody can answer
 ASKING_MODES = {"default", "acceptEdits", "dontAsk"}
@@ -52,7 +54,12 @@ FAILED = re.compile(
     r"|^\s*[✕✗×●] |\bFailed\b|^E |\b[1-9]\d* (?:failed|errors?)\b"
     r"|^[\w.]*(?:Error|Exception)\b"                       # last line of a Python traceback
     r"|^[^\s:]+\.\w+(?::\d+:\d+\b|\(\d+,\d+\))"           # file:line:col, file(line,col)
-    r"|^\s*--> |^\s+\d+:\d+\s+error\b")                    # rustc/ruff location, eslint
+    r"|^\s*--> |^\s+\d+:\d+\s+error\b"                     # rustc/ruff location, eslint
+    r"|^(?:[A-Za-z]:)?[^\s:]+\.\w+:\d+: "                     # file:line: (pytest, go vet)
+    # the test's own stack frame, which blank lines separate from the message (jest, vitest, .NET, JVM)
+    r"|^\s+at (?!.*(?:node_modules|node:)).*:\d+:\d+\)?$|^\s*❯ \S+:\d+:\d+"
+    r"|^\s+at .* in .+:line \d+"
+    r"|^\s+at (?!org\.(?:junit|gradle)|java\.|jdk\.)\S+\([\w$]+\.(?:java|kt):\d+\)")
 CONTINUED = re.compile(r"\s+\S|\d*\s*\||Caused by|[\^~]")  # lines that explain the one above
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -165,7 +172,7 @@ def wrap(command):
 
 def watches(command, cwd):
     """True if `npm|pnpm|yarn test/build` runs a package.json script that waits for changes."""
-    found = re.match(r"(?:npm(?: run)?|pnpm|yarn) (test|build)", command)
+    found = re.match(r"(?:npm|pnpm|yarn)(?: run)? (test|build|lint)", command)
     if not found:
         return False
     try:

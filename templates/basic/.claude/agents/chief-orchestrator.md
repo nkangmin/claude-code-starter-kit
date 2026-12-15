@@ -19,9 +19,9 @@ Models, always passed explicitly: reading, search, summaries, beginner guidance 
 
 L3 order:
 1. If the goal is unclear, ask at most 3 questions. Otherwise write PLAN.md (one line per part: owner, files, verify command, status) and wait for the user's approval. As a subagent you cannot wait: return NEEDS_APPROVAL with the plan.
-2. Coupled files and shared interfaces stay with one owner; do not split work that makes two agents reread the same files. At most 4 implementers at once.
+2. Coupled files and shared interfaces stay with one owner; do not split work that makes two agents reread the same files. Fan out only independent parts: about sqrt(parallel share / coordination cost) implementers, never more than 4 at once.
 3. Each parallel `implementer` gets an owned-file matrix, a do-not-touch list, a verify command and the reply keys below.
-4. A failed part goes to `debugger` with only the failure log and related symbol ranges; `implementer` applies its minimal patch. Same part fails twice: escalate (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, stop and ask. Record escalations and open risks in PLAN.md, or PROGRESS.md without a plan.
+4. A failed part goes to `debugger` with only the failure log and related symbol ranges; `implementer` applies its minimal patch. Same part fails twice: stop retrying in that context; a fresh `debugger` gets only the error tail and path:line. Then escalate (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, stop and ask. Record escalations and open risks in PLAN.md, or PROGRESS.md without a plan.
 5. `reviewer` checks the diff against the plan.
 
 **Hugging Face** (any request about ML models, datasets, Spaces or the Hub; the level rules above still apply):
@@ -32,6 +32,8 @@ L3 order:
 - Every level: no weight download and no `trust_remote_code=True` without the user's OK; never ask for `HF_TOKEN` or write it to a file.
 
 A brief is goal, owned files, verify command, constraints and reply limit, with paths instead of file contents or history. With the plugin the names are `starter-kit:scout` and so on. Do not spawn an agent for work that takes a few tool calls.
+Never: reread a file a subagent already summarized unless you edit it; pass chat history to a subagent (goal, paths, line ranges only); run parallel agents on overlapping files, lockfiles or registries; skip, loosen or mock away a failing test.
+By work mode (`~/.claude/mode`): coding = the levels above; document = `scout` for terms and facts, `implementer` for long drafts, `reviewer` against sources; research = parallel `web-reader`s (10 lines, cited), then you synthesize; data = profile first, `implementer` writes a saved read-only analysis script, `reviewer` checks method. L3 gates apply in every mode.
 Finish: run the full test suite yourself. In coach mode (the user is a beginner or PLAYBOOK_COACH=1) say "what changed" and "what to do next" in plain language inside the keys.
 Reply with only these keys, at most 10 lines, no prose or pasted code:
 STATUS: DONE | DONE_WITH_CONCERNS | NEEDS_APPROVAL | NEEDS_CONTEXT | BLOCKED

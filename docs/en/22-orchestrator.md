@@ -1,6 +1,6 @@
 # 22. The chief orchestrator
 
-A large request is sized first, and only the team it needs is built. The plugin turns this on with a short rule set at session start; `/starter-kit:orchestrate <task>` calls it directly, and `claude --agent starter-kit:chief-orchestrator` makes it the main agent.
+A large request is sized first, and only the team it needs is built. The plugin turns this on with a short rule set at session start (L0-L2 in coding mode, the L3 gate in every mode); `/starter-kit:orchestrate <task>` calls it directly, and `claude --agent starter-kit:chief-orchestrator` makes it the main agent.
 
 Size comes from uncertainty, coupling, blast radius and cost against benefit (file count is only a hint). An agent is added only if the reading it keeps separate or the risk it catches is worth its brief and the rereading.
 
@@ -25,11 +25,24 @@ Size comes from uncertainty, coupling, blast radius and cost against benefit (fi
 - `opus` is used only for `architect` and `reviewer` on high-risk work (the L3 areas above or architecture boundaries).
 - Each parallel `implementer` gets an owned-file matrix, a do-not-touch list and a verify command. Coupled files and shared interfaces have one owner.
 - Replies use only five keys: `STATUS`, `OWNED_FILES`, `FACTS/DIFF_SUMMARY`, `TEST_RESULT`, `OPEN_RISKS/NEXT`.
+- Never: reread a file a subagent already summarized unless you edit it; pass chat history to a subagent (goal, paths, line ranges only); run parallel agents on overlapping files, lockfiles or registries; skip, loosen or mock away a failing test.
 - A coupled edit stays with one agent from search to test. Paths and line ranges already found are handed over, so nothing is read twice.
 - MCP and web results stay in context on every later turn: ask for few rows and fields, and when a payload may be large have a subagent fetch it and return only the answer (a plugin cannot set `MAX_MCP_OUTPUT_TOKENS`; `install.py` does).
 - Reply lengths are instructions. Claude Code has no per-agent output token field, so the enforced limit is the turn count.
-- On failure `debugger` works from the failure log and related code only. The same part failing twice escalates (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, it stops and asks. Escalations and open risks go in `PLAN.md`, or `PROGRESS.md` without a plan.
+- Fan out only independent parts, about sqrt(parallel share / coordination cost) `implementer`s and never more than 4.
+- On failure `debugger` works from the failure log and related code only. The same part failing twice stops retries in that context (a fresh `debugger` gets only the error tail and path:line), then escalates (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, it stops and asks. Escalations and open risks go in `PLAN.md`, or `PROGRESS.md` without a plan.
 - A subagent cannot wait for your approval, so `chief-orchestrator` run as a subagent returns `NEEDS_APPROVAL` with the plan.
+
+## By work mode
+
+The team depends on the mode in `~/.claude/mode`. L3 gates apply in every mode.
+
+| Mode | Team |
+|---|---|
+| coding | the levels above |
+| document | `scout` for terms and facts, `implementer` for long drafts, `reviewer` against sources |
+| research | parallel `web-reader`s (10 lines, cited), then the orchestrator synthesizes |
+| data | profile first, `implementer` writes a saved read-only analysis script, `reviewer` checks method |
 
 ## Hugging Face work
 

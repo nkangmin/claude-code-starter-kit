@@ -11,15 +11,22 @@ import sys
 
 ASK = [
     (r"\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b", "recursive delete"),
-    (r"\bgit\b[^;&|]*\spush\b[^;&|]*\s(--force(-with-lease)?(=\S*)?|-f|\+\S+)(?=[\s;&|)]|$)", "force push"),
-    (r"\bgit\b[^;&|]*\spush\b[^;&|]*\s(--delete|-d|:\S+)(?=[\s;&|)]|$)", "deleting a remote branch"),
+    (r"\bgit\b[^;&|]*\spush\b[^;&|]*\s(--force(-with-lease)?(=\S*)?|--mirror|-[a-zA-Z]*f[a-zA-Z]*|\+\S+)(?=[\s;&|)]|$)", "force push"),
+    (r"\bgit\b[^;&|]*\spush\b[^;&|]*\s(--delete|--prune|-d|:\S+)(?=[\s;&|)]|$)", "deleting a remote branch"),
     (r"\bgit\b[^;&|]*\sreset\b[^;&|]*--hard\b", "git reset --hard"),
     (r"\bgit\b[^;&|]*\s(stash\s+(drop|clear)|branch\s+(-D|--delete\s+--force|-d\s+-f))\b", "discarding work"),
-    (r"\bgit\s+clean\b[^;&|]*\s-[a-zA-Z]*f", "git clean -f"),
+    (r"\bgit\b[^;&|]*\sbranch\b(?=[^;&|]*\s(-[a-zA-Z]*f|--force\b))(?=[^;&|]*\s(-[a-zA-Z]*d|--delete\b))", "discarding work"),
+    (r"\bgit\b[^;&|]*\sbranch\b[^;&|]*\s-[a-zA-Z]*D", "discarding work"),
+    (r"\bgit\b[^;&|]*\s(reflog\s+(expire|delete)|filter-branch|filter-repo|update-ref\s+-d)\b", "discarding work"),
+    (r"\bgit\b[^;&|]*\sworktree\s+remove\b[^;&|]*\s(-f|--force)\b", "discarding work"),
+    (r"\bgit\s+clean\b[^;&|]*\s(-[a-zA-Z]*f|--force\b)", "git clean -f"),
     (r"\bfind\b[^;&|]*\s-delete\b", "find -delete"),
     (r"\bfind\b[^;&|]*\s-exec(dir)?\s+rm\b", "find -exec rm"),
     (r"\bgit\s+checkout\b[^;&|]*\s(--|\.)(\s|$)", "discarding uncommitted changes"),
     (r"\bgit\s+restore\b(?![^;&|]*--staged)", "discarding uncommitted changes"),
+    (r"\bgit\s+restore\b[^;&|]*\s(--worktree\b|-[a-zA-Z]*W)", "discarding uncommitted changes"),
+    (r"\bgit\s+checkout\b[^;&|]*\s(-f|--force)(?=[\s;&|)]|$)", "discarding uncommitted changes"),
+    (r"\bgit\s+switch\b[^;&|]*\s(-f|--force|--discard-changes)(?=[\s;&|)]|$)", "discarding uncommitted changes"),
     (r"\b(curl|wget)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b", "running a downloaded script"),
     # an interpreter reading the download as its program (not `python3 -c "..."` parsing it)
     (r"\b(curl|wget)\b[^;&]*\|\s*(sudo\s+)?(python[\d.]*|perl|ruby|node)(\s+-)?\s*($|[;&|)])", "running a downloaded script"),
@@ -29,12 +36,17 @@ ASK = [
     (r"\brsync\b[^;&|]*\s--delete", "sync that deletes files"),
     (r"\bsudo\s", "sudo"),
     # shell reads of secrets (permissions.deny Read(...) does not cover Bash)
-    (r"(?<![\w.])\.env(?![\w.-]*example)\b", "reading a secret file"),
-    (r"(~|\$HOME|\$\{HOME\}|/(Users|home)/[\w.-]+|/root)/\.(ssh|aws|gnupg|netrc|docker/config\.json|config/gh/hosts\.yml)\b", "reading a secret file"),
+    (r"(?<![\w.])\.env(?![\w.-]*example)(?!(\.[\w-]+)*\.(sample|template)(?![\w.-]))\b", "reading a secret file"),
+    (r"(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%|/(Users|home)/[\w.-]+|/root)[\\/]\.(ssh|aws|gnupg|netrc|git-credentials|npmrc|pypirc|kube[\\/]config|docker[\\/]config\.json|config[\\/]gh[\\/]hosts\.yml)\b", "reading a secret file"),
     # PowerShell and cmd (matched without regard to case)
     (r"(?i)\b(Remove-Item|ri|rm|del|erase|rd|rmdir)\b[^;&|]*\s-r(e(c(u(r(se?)?)?)?)?)?\b", "recursive delete"),
     (r"(?i)\b(del|erase|rd|rmdir)\b[^;&|]*\s/s\b", "recursive delete"),
     (r"(?i)\b(irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^;&]*\|\s*(iex|Invoke-Expression)\b", "running a downloaded script"),
+    (r"(?i)\b(iex|Invoke-Expression)\b\s*\([^;&|]*\b(irm|iwr|Invoke-RestMethod|Invoke-WebRequest|DownloadString)\b",
+     "running a downloaded script"),
+    (r"(?i)\b(Get-ChildItem|gci|ls|dir)\b[^;&|]*\s-r(e(c(u(r(se?)?)?)?)?)?\b[^;&]*\|\s*(Remove-Item|ri|rm|del)\b",
+     "recursive delete"),
+    (r"(?i)\b(Format-Volume|Clear-Disk)\b|(?<![\w-])format(\.com)?\s+[a-z]:(?=[\s\\]|$)", "overwriting a disk"),
 ]
 
 
@@ -56,8 +68,8 @@ WHY = {
         "커밋하지 않은 수정이 모두 버려지고 커밋이 빠질 수 있습니다.",
         "What would I lose? Can we stash or commit first?", "무엇이 사라지는지, 먼저 stash나 커밋을 할 수 있는지 알려 줘"),
     "discarding work": (
-        "Deletes stashed changes or a branch that may hold unfinished work.",
-        "보관해 둔(stash) 수정이나 작업 중인 브랜치가 지워집니다.",
+        "Deletes stashes, branches, worktrees or history that may hold unfinished work.",
+        "보관해 둔(stash) 수정, 작업 중인 브랜치나 작업 폴더, 기록이 지워집니다.",
         "Show what is inside before removing it.", "지우기 전에 안에 무엇이 있는지 보여 줘"),
     "git clean -f": (
         "Deletes files git does not track, such as new files or local settings.",
@@ -96,12 +108,12 @@ WHY = {
         "비밀번호나 키가 AI에게 전달되고 대화 기록에 남을 수 있습니다.",
         "Can you check it without printing the values?", "값을 출력하지 않고 확인할 수 있는지 알려 줘"),
     "destructive SQL": (
-        "Drops or empties database tables, or deletes every row; the data may not come back.",
-        "DB의 테이블이 삭제되거나 비워지고, 모든 행이 지워져 복구가 어려울 수 있습니다.",
+        "Drops or empties tables or columns, or changes or deletes every row; the data may not come back.",
+        "DB의 테이블이나 열이 삭제되거나, 모든 행이 지워지거나 바뀌어 복구가 어려울 수 있습니다.",
         "Which database is this, and is there a backup?", "어느 DB인지, 백업이 있는지 확인해 줘"),
     "resetting the database": (
-        "Drops the database and rebuilds it; the data in it is lost.",
-        "DB를 지우고 다시 만들어 안의 데이터가 사라집니다.",
+        "Drops or empties the database (often to rebuild it); the data in it is lost.",
+        "DB를 지우거나 비워(다시 만들기 포함) 안의 데이터가 사라집니다.",
         "Which database does this point to?", "어느 DB를 가리키는지 알려 줘"),
     "database downgrade": (
         "Reverts migrations; dropped columns and tables lose their data.",
@@ -119,6 +131,10 @@ WHY = {
         "Removes every unused image, container and network on this computer.",
         "이 컴퓨터에서 쓰지 않는 이미지, 컨테이너, 네트워크가 모두 지워집니다.",
         "Show docker system df first.", "docker system df 로 먼저 보여 줘"),
+    "deleting cloud resources": (
+        "Deletes real cloud resources or repositories; their data may not come back.",
+        "실제 클라우드 자원이나 저장소가 삭제되어 데이터를 되살리지 못할 수 있습니다.",
+        "Which account is this, and what exactly would be deleted?", "어느 계정인지, 정확히 무엇이 지워지는지 알려 줘"),
     "publishing a package": (
         "Makes the package public; a published version cannot be replaced.",
         "패키지가 공개되며, 한 번 올린 버전은 바꿀 수 없습니다.",
@@ -147,13 +163,35 @@ EXECUTES_TEXT = re.compile(
     r"(?i)\b(bash|sh|zsh|eval|ssh|trap|xargs|source|pwsh|powershell|cmd|iex|Invoke-Expression)\b|\s-c\b")
 
 # rm -r on a path inside these temp folders does not ask.
-TEMP = re.compile(r"""^["']?(/tmp/|/private/tmp/|/var/folders/|\$TMPDIR/|\$\{TMPDIR\}/)[^*'"\s]""")
+# $TMPDIR may be unset (then $TMPDIR/home is /home), so only the form that stops in that case counts.
+TEMP = re.compile(r"""^["']?(/tmp/|/private/tmp/|/var/folders/|\$\{TMPDIR:\?\}/)[^*'"\s]""")
+
+QUOTED = r"'[^']*'|\"(?:[^\"\\]|\\.)*\""
+# text before a word that is run as a program (or is a git subcommand)
+RUNS_NEXT = re.compile(
+    r"""(?:(?:^|[;&|({\n`])[ \t]*(?:(?:(?:sudo|doas|env|nohup|command|exec|builtin|time|nice|setsid|xargs|then|do|else)"""
+    r"""(?:[ \t]+-[\w-]+)*|[A-Za-z_]\w*=[^\s;&|'"]*)["']?[ \t]+)*|\bgit(?:\.exe)?["']?[ \t]+)$""")
+
+
+def _unquote(m):
+    """"rm" -> rm where the word is run; quoted arguments and messages stay quoted."""
+    quoted = m.group(0)
+    if (re.fullmatch(r"""["'][\w.\\/:-]+["']""", quoted)
+            and RUNS_NEXT.search(m.string[max(m.start() - 200, 0):m.start()])):
+        return quoted[1:-1]
+    return quoted
 
 
 def _blank(m):
     """A double-quoted string holding $( or ` runs code, and one holding $HOME
     expands to a real path, so those are kept; other quoted text is blanked."""
     quoted = m.group(0)
+    if _unquote(m) != quoted:
+        return _unquote(m)
+    if re.fullmatch(r"""["'][+:-][\w=+./:-]*["']""", quoted):
+        return quoted[1:-1]  # git push "--force" is still a flag
+    if re.fullmatch(r"""["'][^"'$`]*[\\/]git(\.exe)?["']""", quoted):
+        return "git"  # & "C:\\Program Files\\Git\\bin\\git.exe" push
     if quoted[0] == '"' and re.search(r"\$\(|`|\$\{?HOME\b", quoted):
         return quoted
     return quoted[0] * 2
@@ -200,7 +238,7 @@ def strip_data(command):
     """Blank out text that is data, not commands: heredoc bodies, quoted strings, # comments."""
     text = split_heredocs(command)[0]
     # one left-to-right pass, so a kept string never shifts which quotes pair up
-    text = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", _blank, text)
+    text = re.sub(QUOTED, _blank, text)
     return re.sub(r"(^|\s)#[^\n]*", r"\1", text)
 
 
@@ -360,12 +398,14 @@ WRAPPERS = {"sudo": "-u -g -h -p -C -U -r -t", "doas": "-u -C", "env": "-u -C --
             "xargs": "-I -n -P -d -L -s -E"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "su"}
 DB_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlite", "sqlcmd", "invoke-sqlcmd", "mysqlsh", "clickhouse",
-              "clickhouse-client", "cockroach", "duckdb", "usql", "snowsql"}
+              "clickhouse-client", "cockroach", "duckdb", "usql", "snowsql", "redis-cli", "mongosh", "mongo"}
 # Double-quoted, $$ and backtick text is matched so that a quote or -- inside it opens nothing; it is kept.
 SQL_NOISE = re.compile(
     r"""("(?:\\.|""|[^"\\])*"|`[^`]*`|\$\$.*?\$\$)|'(?:\\.|''|[^'\\])*'|--[^\n]*|/\*.*?\*/""", re.S)
-SQL_DROP = re.compile(r"(?i)\bdrop\s+((temporary|temp)\s+)?(table|database|schema)\b|\btruncate\b(?!\s*\()")
+SQL_DROP = re.compile(r"(?i)\bdrop\s+((temporary|temp)\s+)?(table|database|schema)\b|\bdrop\s+(column|owned)\b|\btruncate\b(?!\s*\()")
 SQL_DELETE = re.compile(r"(?i)\bdelete\s+((low_priority|quick|ignore)\s+)*((?!on\b)[\w.*]+\s+)?from\b")
+# anchored to the start of a statement: ON UPDATE SET and ON CONFLICT DO UPDATE SET are not this
+SQL_UPDATE = re.compile(r"""(?i)^\s*update\s+(only\s+)?[\w."`\[\]]+(\s+(as\s+)?\w+)?\s+set\b""")
 READERS = {"cat", "head", "tail", "less", "more", "bat", "batcat", "tac", "nl", "strings", "xxd", "od", "hexdump",
            "base64", "cut", "sort", "uniq", "grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "jq", "yq",
            "get-content", "gc", "type", "select-string", "sls", "findstr", "format-hex", "openssl", "tr"}
@@ -375,6 +415,8 @@ PROC_ENV = re.compile(r"^/proc/[^/]+/environ$")
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "jq", "yq", "select-string", "sls", "findstr"}
 SECRET_FILE = re.compile(r"(?i)^(.*\.pem\*?|.*\.key|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json)$")
 # translation files can be named *.key; these folders or prefixes are not treated as secrets
+# .env read through quotes or in another letter case, which the pattern above does not see
+ENV_FILE = re.compile(r"(?i)^\.env(?![\w.-]*(example|sample|template))(\.[\w.-]+)?\*?$")
 I18N_KEY = re.compile(r"(?i)(^|[\\/])(i18n|locales?|lang|translations|messages)([\\/.].*)?\.key$")
 ENV_DRIVE = re.compile(r"(?i)^env:([\\/]*$|.*\*)")
 
@@ -446,7 +488,7 @@ def destructive_sql(chunks):
         for statement in sql.split(";"):
             if SQL_DROP.search(statement):
                 return True
-            if SQL_DELETE.search(statement) and not re.search(r"(?i)\bwhere\b", statement):
+            if (SQL_DELETE.search(statement) or SQL_UPDATE.search(statement)) and not re.search(r"(?i)\bwhere\b", statement):
                 return True
     return False
 
@@ -465,7 +507,8 @@ def secret_read(name, args):
             files = files[1:]  # the first one is the search pattern or script
     else:
         files = positionals(args)
-    return any(SECRET_FILE.match(re.split(r"[\\/]", f)[-1]) and not I18N_KEY.search(f) for f in files)
+    named = [(f, re.split(r"[\\/]", f)[-1]) for f in files]
+    return any(ENV_FILE.match(base) or (SECRET_FILE.match(base) and not I18N_KEY.search(f)) for f, base in named)
 
 
 # {program: (options that take a value, subcommands that change what is live)}
@@ -473,7 +516,9 @@ DEPLOYS = {
     "fly": ("-a --app -c --config", "deploy"),
     "flyctl": ("-a --app -c --config", "deploy"),
     "firebase": ("-P --project --only --except --config --token", "deploy"),
-    "helm": ("-n --namespace --kube-context --kubeconfig", "upgrade install uninstall delete"),
+    "helm": ("-n --namespace --kube-context --kubeconfig", "upgrade install uninstall delete rollback"),
+    "wrangler": ("-c --config -e --env", "deploy publish delete"),
+    "serverless": ("-s --stage -r --region -c --config", "deploy remove"),
     "kubectl": ("-n --namespace --context --kubeconfig --cluster --user -s --server --token", "apply"),
     "oc": ("-n --namespace --context --kubeconfig --cluster --user -s --server --token", "apply"),
     "pulumi": ("-s --stack -C --cwd", "up update destroy"),
@@ -487,13 +532,17 @@ def deploys(name, args):
     if name == "vercel":
         return bool({"--prod", "--production", "--target=production"} & set(args)) or (
             "--target" in args[:-1] and args[args.index("--target") + 1] == "production")
+    if name == "netlify":
+        return "deploy" in args and bool({"--prod", "-p", "--prodIfUnlocked", "--prod-if-unlocked"} & set(args))
+    if name == "gcloud":
+        return "deploy" in positionals(args, "--project --region --zone --account")
     valued, verbs = DEPLOYS.get(name, ("", ""))
     return bool(set(positionals(args, valued)[:1]) & set(verbs.split()))
 
 
 def tool_reason(name, args):
     """The reason to ask for one program call other than a database client."""
-    if name in READERS:
+    if name in READERS and not any(a.lower().startswith("env:") for a in args):
         if any(PROC_ENV.match(a) for a in args):
             return "printing environment variables"
         return "reading a secret file" if secret_read(name, args) else None
@@ -513,13 +562,31 @@ def tool_reason(name, args):
             return "printing environment variables"
     if name in ("get-childitem", "gci", "ls", "dir", "get-item", "gi") and any(ENV_DRIVE.match(a) for a in args):
         return "printing environment variables"
+    if name in ("get-childitem", "gci", "get-item", "gi", "get-content", "gc", "cat", "type") and any(
+            re.match(r"(?i)env:[\\/]?\w*(key|token|secret|passw|credential)\w*$", a) for a in args):
+        return "printing environment variables"
     if re.match(r"\[(system\.)?environment\]::getenvironmentvariables$", name):
         return "printing environment variables"
     if {"--help", "-h"} & set(args):
         return None
     verbs = positionals(args)
-    if name in ("rails", "rake") and any(re.match(r"db:(drop|reset|migrate:reset)(:\w+)?$", v) for v in verbs):
+    if name in ("rails", "rake"):
+        if any(re.match(r"db:(drop|reset|migrate:reset|schema:load)(:\w+)?$", v) for v in verbs):
+            return "resetting the database"
+        if any(re.match(r"db:rollback(:\w+)?$", v) for v in verbs):
+            return "database downgrade"
+    if re.match(r"(php[\d.]*|artisan)$", name) and {"migrate:fresh", "migrate:refresh", "migrate:reset",
+                                                   "db:wipe"} & set(verbs):
         return "resetting the database"
+    if (name, verbs[:1]) in (("flyway", ["clean"]), ("liquibase", ["drop-all"]), ("liquibase", ["dropAll"]),
+                             ("typeorm", ["schema:drop"]), ("sequelize", ["db:drop"]), ("sequelize-cli", ["db:drop"])):
+        return "resetting the database"
+    if name in ("sequelize", "sequelize-cli") and "db:migrate:undo:all" in verbs:
+        return "database downgrade"
+    if name == "dotnet" and verbs[:3] == ["ef", "database", "drop"] and "--dry-run" not in args:
+        return "resetting the database"
+    if re.match(r"(python[\d.]*|py|manage\.py|django-admin)$", name) and "migrate" in args and "zero" in args:
+        return "database downgrade"
     django = [name, *args]
     if re.match(r"(python[\d.]*|py|manage\.py|django-admin)$", name) and any(
             program(a) in ("manage.py", "django-admin") and django[k + 1:k + 2] == ["flush"]
@@ -542,11 +609,31 @@ def tool_reason(name, args):
         flags = {"-destroy", "--destroy", "-destroy=true", "--destroy=true"}
         if verbs[:1] == ["destroy"] or (verbs[:1] == ["apply"] and flags & set(args)):
             return "terraform destroy"
+        if verbs[:1] == ["apply"] and {"-auto-approve", "--auto-approve"} & set(args):
+            return "deploying"  # applied without showing the plan first
     if name in ("kubectl", "oc") and not dry_run(args):
         valued = ("-n --namespace --context --kubeconfig --cluster --user -s --server --as --as-group "
                   "--token --request-timeout -v")
-        if positionals(args, valued)[:1] == ["delete"]:
+        verb = positionals(args, valued)[:1]
+        if verb == ["delete"] or (verb == ["replace"] and "--force" in args):
             return "kubectl delete"
+    if name == "aws" and "--dryrun" not in args:
+        verbs = positionals(args, "--profile --region --output --endpoint-url")
+        if (verbs[:2] == ["s3", "rb"] or (verbs[:2] == ["s3", "rm"] and "--recursive" in args)
+                or re.match(r"(delete|terminate)-", "".join(verbs[1:2]))):
+            return "deleting cloud resources"
+    if ((name in ("gcloud", "az") and "delete" in verbs) or (name == "gh" and verbs[:2] == ["repo", "delete"])
+            or (name == "heroku" and any(v.endswith(":destroy") for v in verbs[:1]))):
+        return "deleting cloud resources"
+    if name == "mvn" and "deploy" in verbs:
+        return "publishing a package"
+    if name in ("gradle", "gradlew") and not dry_run(args) and any(
+            re.match(r"(:?[\w-]+:)*publish(?!\w*MavenLocal)\w*$", v) for v in verbs):
+        return "publishing a package"
+    if name == "dotnet" and verbs[:2] == ["nuget", "push"]:
+        return "publishing a package"
+    if name in ("hatch", "flit", "vsce") and verbs[:1] == ["publish"]:
+        return "publishing a package"
     if name in ("docker", "podman"):
         if positionals(args, "-H --host --context -c -l --log-level")[:2] == ["system", "prune"] and any(
                 a in ("--all", "--all=true") or re.match(r"-[a-z]*a[a-z]*$", a) for a in args):
@@ -594,6 +681,11 @@ def call_reason(name, args, fed, depth):
     """The reason to ask for one program call, including shell text it runs."""
     if name in DB_CLIENTS and destructive_sql(args + fed):
         return "destructive SQL"
+    if name == "redis-cli" and any(a.lower() in ("flushall", "flushdb") for a in args):
+        return "resetting the database"
+    if name in ("mongosh", "mongo") and any(
+            re.search(r"\bdropDatabase\(|\.drop\(\)|\bdeleteMany\(\s*\{\s*\}", c) for c in args + fed):
+        return "resetting the database"
     if name == "dropdb" and "--help" not in args:
         return "destructive SQL"
     if name == "mysqladmin" and "drop" in positionals(args):
@@ -635,7 +727,7 @@ def check(command):
     # more quotes, so those commands are checked as written.
     outside, code = split_heredocs(command)
     raw = EXECUTES_TEXT.search(outside) or re.search(r"\$\(|`", re.sub(r"'[^']*'", "", outside))
-    text = command if raw else strip_data(command) + "\n" + code
+    text = command + "\n" + re.sub(QUOTED, _unquote, command) if raw else strip_data(command) + "\n" + code
     for pattern, reason in ASK:
         if re.search(pattern, text):
             if pattern == ASK[0][0] and temp_only(command):

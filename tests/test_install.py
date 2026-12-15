@@ -202,6 +202,18 @@ class Team(unittest.TestCase):
         self.assertFalse((folder / "skills" / "orchestrate").exists())
         self.assertEqual([p.name for p in (folder / "agents").iterdir()], ["mine.md"])
 
+    def test_an_agent_parked_by_a_mode_switch_is_still_managed(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        self.assertEqual(run(folder, "--apply", "--agents"), 0)
+        (folder / "agents-off").mkdir()
+        (folder / "agents" / "debugger.md").rename(folder / "agents-off" / "debugger.md")
+        self.assertEqual(run(folder, "--check"), 0)
+        self.assertEqual(run(folder, "--apply"), 0)
+        self.assertFalse((folder / "agents" / "debugger.md").exists())
+        self.assertEqual(run(folder, "--uninstall"), 0)
+        self.assertFalse((folder / "agents-off" / "debugger.md").exists())
+
     def test_identical_file_already_there_survives_uninstall(self):
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder)
@@ -387,7 +399,7 @@ class Hooks(unittest.TestCase):
             self.assertEqual(hook("playbook_guard.py", command)["permissionDecision"], "ask", command)
         for command in ['grep -n "reset --hard\\|find -delete" docs/a.md', 'git commit -m "guard asks for rm -rf"',
                         "cat > a.md <<'EOF'\nrm -rf x\ngit reset --hard\nEOF", "rm -rf /tmp/build-1",
-                        'rm -rf /private/tmp/a "/var/folders/x/y" "$TMPDIR/z"', "ls  # rm -rf x",
+                        'rm -rf /private/tmp/a "/var/folders/x/y" "${TMPDIR:?}/z"', "ls  # rm -rf x",
                         "echo '{\"command\":\"git checkout -- .\"}' | python3 hook.py"]:
             self.assertIsNone(hook("playbook_guard.py", command), command)
 

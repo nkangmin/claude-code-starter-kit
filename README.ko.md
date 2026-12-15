@@ -7,7 +7,7 @@
 **대상** 처음 쓰는 사람은 설치 직후부터 안전하게(`/start`, 모호한 요청 확인, 위험 명령 설명), 익숙한 사람은 토큰을 아끼며 멀티에이전트를 굴린다. [초보자 5분 시작](docs/ko/21-beginner-start.md) · [최고조율 에이전트](docs/ko/22-orchestrator.md)
 
 **30초 요약**
-- 명령 하나로 `~/.claude`에 짧은 작업 규칙 12줄, Bash 가드, 테스트 출력 자르기, 몇 가지 훅을 더한다. 미리보기, `--check`, 깔끔한 되돌리기가 있다([13](docs/ko/13-install.md)).
+- 명령 하나로 `~/.claude`에 짧은 작업 규칙(공통 규칙과 현재 작업 모드의 규칙), Bash 가드, 테스트 출력 자르기, 몇 가지 훅을 더한다. 미리보기, `--check`, 깔끔한 되돌리기가 있다([13](docs/ko/13-install.md)).
 - Hugging Face 작업은 크기에 맞춰 처리한다: 코드 전에 라이선스·`gated`·다운로드 크기를 확인하고, 가중치 받기와 `trust_remote_code`는 OK를 기다린다([22](docs/ko/22-orchestrator.md)).
 - 짧은 문서 22개: 하루 작업 흐름, CLAUDE.md, 리뷰, 권한, 세션, 병렬 작업, MCP, 모델과 에이전트 구성, 토큰, 그리고 프롬프트가 아닌 코드가 한도를 강제하는 에이전트 파이프라인 패턴.
 - 켜고 끈 비교(1.x 버전, 코딩 과제 9개 × 3회, Sonnet, 숨은 테스트): 킷이 있으면 27/27 통과, 없으면 24/27. 회당 토큰 24%, 비용 11% 적다([13](docs/ko/13-install.md#확인한-것과-안-한-것)). 2.0.0(14과제 × 3회)은 42/42 대 41/42 통과, 토큰 7%·비용 3% 더 듦([평가](evals/README.md)).
@@ -50,7 +50,9 @@ python3 install.py --uninstall
 ```
 설치 전에 [무엇이 바뀌는지](docs/ko/13-install.md) 읽는다.
 
-**작업 모드** (선택, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research`, `/data`는 그 작업에 필요 없는 플러그인과 스킬을 끈다. 계획을 보여 주고 한 번 확인받으며, 아무것도 제거(uninstall)하지 않는다. 기본은 내장 프리셋이고 `--refresh`를 붙일 때만 웹을 검색한다. `/mode-undo`는 마지막 전환을 되돌리고, `/mode-reset`은 첫 전환 전 상태로 돌아가며, `--dry-run`은 아무것도 쓰지 않는다. 현재 모드는 `~/.claude/mode`에 남고, 문서·리서치·데이터 모드에서는 플러그인의 세션 훅이 코딩 외 규칙만 넣는다.
+**작업 모드** (선택, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research`, `/data`는 그 작업에 필요 없는 플러그인과 스킬을 끈다. 계획을 보여 주고 한 번 확인받으며, 아무것도 제거(uninstall)하지 않는다. 기본은 내장 프리셋이고 `--refresh`를 붙일 때만 웹을 검색한다. `/mode-undo`는 마지막 전환이나 초기화를 되돌린다. `/mode-reset`은 전환이 켠 것을 끄고, 옮긴 스킬을 되돌리고, 모드를 지운다(전환이 끈 플러그인을 다시 켜지는 않는다). 주인 없는 스킬(orphan)과 충돌을 보고하고, 덮어쓰지 않으며, `--include-orphans`와 `--clear-cache`를 받는다(지운 캐시는 복구되지 않는다). `--dry-run`은 아무것도 쓰지 않는다. 코딩 외 모드는 `implementer`, `debugger`, `architect`를 `agents-off/`로 옮길지 물을 수도 있다.
+
+현재 모드는 `~/.claude/mode`에 남는다(없으면 coding). `CLAUDE.md`에는 공통 규칙만 있고, 세션 훅이 시작·`/clear`·압축 때 그 모드의 규칙을 넣는다. `install.py`(설치한 규칙이 한국어면 한국어)와 플러그인 모두 해당하며, 플러그인에서는 공통 규칙도 함께 넣는다. 이 변경 전에 설치한 것은 예전 규칙을 그대로 쓰고, `--uninstall` 뒤 `--apply`를 하기 전까지 모드 규칙이 들어오지 않는다. `--modes`는 모드별 도우미 스크립트 `code_map.py`, `doc_lint.py`, `research_ledger.py`, `data_profile.py`도 설치한다([templates/basic/.claude/skills](templates/basic/.claude/skills)).
 
 **플러그인으로 설치** (macOS, Linux, Git Bash가 있는 Windows. `install.py`와 같이 쓰지 않는다). 훅, 핵심 규칙, 에이전트, 스킬이 들어온다:
 ```text
@@ -67,9 +69,11 @@ python3 install.py --uninstall
 |---|---|
 | 명령 가드 (Bash, PowerShell) | 되돌리기 어려운 명령 전에 묻는다. 승인은 하지 않는다 |
 | 출력 줄이기 (Bash) | 단순한 테스트·빌드·린트 명령을 출력이 짧아지게 고쳐 쓴다. 원래 명령이 내 allow 규칙으로 이미 허용되고, deny·ask 규칙에 걸리지 않고, 조직 관리 정책이 감지되지 않을 때만 "allow"로 답한다 |
-| 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기와 의존성 폴더 전체 검색을 막고 Grep 출력을 제한한다 |
+| 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기(로그·데이터 파일은 더 엄격)와 의존성 폴더 전체 검색을 막고, 중복 읽기는 한 번, 반복이 심한 파일은 limit을 주기 전까지 막고, Grep 출력을 제한한다 |
+| 문법 검사 (편집 뒤) | 고친 Python, JSON, Markdown 파일을 검사해 오류를 알린다. `PLAYBOOK_DISABLED_HOOKS=fastcheck`로 끈다 |
 | 세션·입력·압축·실패 알림 | 작업 규칙, 모호한 요청 확인, 컨텍스트 크기, 진행 파일, 반복 실패를 Claude의 컨텍스트에 짧게 덧붙인다 |
 
+- **가드가 함께 묻는 고위험 명령:** DB 클라이언트에 보내는 파괴적 SQL, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, 배포 명령(`vercel --prod`, `kubectl apply`, `helm upgrade` 등), DB 초기화, 패키지 공개, 비밀 키 파일 읽기, 환경 변수 덤프. 파일에서 읽는 SQL과 인터프리터가 실행하는 코드는 보지 못한다.
 - **읽는 것:** 세션 로그, Claude 설정 파일(allow 규칙과 작업 규칙 확인), 프로젝트 진행 파일. 훅은 아무것도 밖으로 보내지 않는다.
 - **쓰는 것:** `~/.claude`의 작은 상태 파일, 임시 폴더의 비공개 로그(테스트 전체 출력).
 - **네트워크:** `/hf-models`나 에이전트를 쓸 때만. `curl`로 Hugging Face 공개 API 검색, Claude Code 자체 도구와 권한으로 웹 페이지 읽기.
@@ -98,15 +102,15 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | 폴더 | 내용 |
 |---|---|
 | [setup/](setup) | `install.py`가 `~/.claude`에 넣는 것: 규칙(`CLAUDE.en.md`, `CLAUDE.ko.md`)과 [훅](setup/hooks). 플러그인 루트이기도 하다(에이전트·스킬은 templates/basic의 복사본, 테스트가 같은지 확인) |
-| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 최고조율·탐색·설계·구현·디버깅·리뷰·웹 읽기·안내 에이전트([22](docs/ko/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기), `/idea`(아이디어를 작은 계획으로), `/fix`(오류를 고치고 확인), `/check`(저장 전 변경 검토) 스킬 |
+| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 최고조율·탐색·설계·구현·디버깅·리뷰·웹 읽기·안내 에이전트([22](docs/ko/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기), `/idea`(아이디어를 작은 계획으로), `/fix`(오류를 고치고 확인), `/check`(저장 전 변경 검토) 스킬과 작업 모드 명령 6개 `/coding`, `/document`, `/research`, `/data`, `/mode-undo`, `/mode-reset` |
 | [templates/agent-pipeline](templates/agent-pipeline) | 멀티에이전트 파이프라인: 역할 에이전트, 코드 거부권, JSON 인계, 무인 실행 |
 | [templates/high-risk](templates/high-risk) | 돈·주문·마이그레이션·배포: 기본은 모의 실행, 확인 문구 입력, 코드로 강제하는 한도 |
-| [tools/](tools) | 측정과 확인: 진단, 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 복사본 동기화, 문서 검사 |
+| [tools/](tools) | 측정과 확인: 설정 상태 점검, 진단, 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 복사본 동기화, 문서 검사 |
 | [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개)와 온보딩·L1·L2·L3 [시나리오](evals/README.md) 5개 |
 | [docs/ko](docs/ko), [docs/en](docs/en) | 가이드, 한국어와 영어 |
 | [tests/](tests) | 위 전부의 단위 테스트 |
 
-토큰이 어디에 쓰이는지 보기(읽기 전용): `python3 tools/diagnose.py --days 7`. `templates/basic/.claude`의 에이전트·스킬을 고친 뒤: `python3 tools/sync_copies.py --apply`.
+토큰이 어디에 쓰이는지 보기(읽기 전용): `python3 tools/diagnose.py --days 7`. 설정 상태 점검(읽기 전용, 실패가 있으면 종료 코드 1): `python3 tools/doctor.py`. `templates/basic/.claude`의 에이전트·스킬을 고친 뒤: `python3 tools/sync_copies.py --apply`.
 
 ## 이럴 때 이 문서
 | 문제 | 읽을 것 |

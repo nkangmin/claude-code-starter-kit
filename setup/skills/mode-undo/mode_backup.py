@@ -4,15 +4,17 @@
   status                 mode, current backup, how many older switches remain
   skills                 local skills (on and off) with their descriptions
   push --mode NAME       record a switch before changing anything (backup JSON on stdin or --file)
-  apply-moves            move skills as the current backup says
+  apply-moves            move skills and agents as the current backup says
   revert-moves           move them back (undo)
   pop | skip             retire the current backup / set a broken one aside
-  reset-plan             what the recorded switches changed, against the baseline
+  reset-plan             what the recorded switches changed, against the baseline, plus orphans and conflicts
+  clear-cache            remove the research cache (only when the user asks)
   set-mode TEXT | clear-mode
   cache-get KEY | cache-put KEY   research results, kept for 7 days (items as JSON on stdin or --file)
 
 Files under --claude-dir (default ~/.claude): mode, mode-backup.json, mode-backup.history/, skills-off/,
-mode-research-cache.json. Nothing is deleted or overwritten in the backup chain or the skill folders.
+agents-off/, mode-research-cache.json. Nothing is deleted or overwritten in the backup chain or the item folders.
+Agent moves (agents/x.md <-> agents-off/x.md) are recorded as skillMoves entries named x.md.
 --dry-run writes nothing. Output is one JSON value; exit 1 = something failed, 2 = bad input.
 """
 import argparse
@@ -26,7 +28,10 @@ from pathlib import Path
 TTL = 7 * 24 * 3600
 # never moved by a mode switch; skills the installer added are protected too
 PROTECTED = {"coding", "document", "research", "data", "mode-undo", "mode-reset", "handoff", "find-skills",
-             "team", "kit-init", "orchestrate", "safe-ask", "start"}
+             "team", "kit-init", "orchestrate", "safe-ask", "start", "fix", "check", "idea", "hf-models"}
+# agents that are never turned off
+PROTECTED_AGENTS = {"scout", "web-reader", "reviewer", "chief-orchestrator", "guide"}
+FOLDERS = (("skills", "skills-off"), ("agents", "agents-off"))
 KEYS = {"plugins": ("id", "enabledBefore"), "connectors": ("name", "enabledBefore"), "skillMoves": ("name", "from", "to")}
 
 
@@ -100,7 +105,7 @@ class Store:
             raise Bad("no current backup")
         return self.read(path)
 
-    # -- skills
+    # -- skills and agents
     def protected(self):
         names = set(PROTECTED)
         try:
@@ -110,27 +115,53 @@ class Store:
             pass
         return names
 
-    def skill_path(self, text):
-        """A recorded skill folder -> Path directly inside skills/ or skills-off/, else Bad."""
-        if not isinstance(text, str) or not text.strip():
-            raise Bad("empty skill path")
+    def is_protected(self, name):
+        # Windows and macOS open skills/Coding. as skills/coding
+        return name.rstrip(". ").casefold() in {n.casefold() for n in self.protected()}
+
+    def item_path(self, text):
+        """A recorded path -> Path directly inside one of the four item folders, else Bad."""
+        if not isinstance(text, str) or not text.strip() or "\0" in text:
+            raise Bad("empty or invalid path")
         if os.name == "nt":  # records written from Git Bash look like /c/Users/...
             text = re.sub(r"^/([a-zA-Z])/", lambda m: m.group(1).upper() + ":/", text)
         path = Path(os.path.abspath(os.path.expanduser(text)))
         parent = os.path.normcase(os.path.realpath(path.parent))
-        for folder in ("skills", "skills-off"):
-            if parent == os.path.normcase(os.path.realpath(self.root / folder)):
-                return self.root / folder / path.name
-        raise Bad("not a skill folder under %s: %s" % (self.root, text))
+        for folder in (name for both in FOLDERS for name in both):
+            here = self.root / folder
+            if parent != os.path.normcase(os.path.realpath(here)):
+                continue
+            if folder.startswith("agents"):
+                if os.path.normcase(os.path.realpath(here)) != os.path.normcase(str(here)):
+                    raise Bad("%s is a link; agents are not moved through links" % folder)
+                if not path.name.rstrip(". ").casefold().endswith(".md"):
+                    raise Bad("not an agent file: %s" % path.name)
+            return here / path.name
+        raise Bad("not a skill or agent under %s: %s" % (self.root, text))
 
     def pair(self, entry):
-        source, target = self.skill_path(entry.get("from")), self.skill_path(entry.get("to"))
-        if source.name != target.name or source.parent == target.parent:
-            raise Bad("a move goes between skills/ and skills-off/ under the same name")
-        # Windows and macOS open skills/Coding. as skills/coding
-        if source.name.rstrip(". ").casefold() in {name.casefold() for name in self.protected()}:
-            raise Bad("protected skill: %s" % source.name)
+        source, target = self.item_path(entry.get("from")), self.item_path(entry.get("to"))
+        if (source.name != target.name or source.parent == target.parent
+                or (source.parent.name, target.parent.name) not in FOLDERS + tuple(f[::-1] for f in FOLDERS)):
+            raise Bad("a move goes between a folder and its -off folder under the same name")
         return source, target
+
+    def movable(self, source):
+        """An agent must be a regular file, never a link."""
+        if (source.parent.name.startswith("agents") and os.path.lexists(source)
+                and (os.path.islink(source) or not os.path.isfile(source))):
+            raise Bad("not a regular agent file: %s" % source.name)
+
+    def keep_on(self, target):
+        """Protected items are never turned off. Moving one back is always allowed."""
+        if target.parent.name == "skills-off" and self.is_protected(target.name):
+            raise Bad("protected skill: %s" % target.name)
+        if target.parent.name == "agents-off":
+            stem = target.name.rstrip(". ").casefold()
+            if stem.endswith(".md"):
+                stem = stem[:-3].rstrip(". ")
+            if stem in PROTECTED_AGENTS:
+                raise Bad("protected agent: %s" % target.name)
 
 
 def check(data):
@@ -172,7 +203,7 @@ def skills(store, args):
                 head = ""
             match = re.search(r"^description:\s*(.+)$", head, re.M)
             found.append({"name": path.name, "on": folder == "skills", "path": path.as_posix(),
-                          "protected": path.name in store.protected(),
+                          "protected": store.is_protected(path.name),
                           "description": (match.group(1) if match else " ".join(head.split()))[:200]})
     return found, 0
 
@@ -193,8 +224,10 @@ def push(store, args):
     for entry in data["skillMoves"]:
         try:
             source, target = store.pair(entry)
+            store.keep_on(target)
             if not os.path.lexists(source):
-                raise Bad("no skill at %s" % source)
+                raise Bad("nothing to move at %s" % source)
+            store.movable(source)
             if os.path.lexists(target):
                 raise Bad("target occupied: %s" % target)
         except Bad as error:
@@ -231,11 +264,14 @@ def run_moves(store, reverse):
             source, target = store.pair(entry)
             if reverse:
                 source, target = target, source
+            else:
+                store.keep_on(target)
             if not os.path.lexists(source):
                 if os.path.lexists(target):
                     unchanged.append(entry["name"])
                     continue
-                raise Bad("skill is at neither place")
+                raise Bad("it is at neither place")
+            store.movable(source)
             store.move(source, target)
             done.append(entry["name"])
         except (Bad, OSError) as error:
@@ -287,27 +323,61 @@ def reset_plan(store, args):
             failed.append(str(error))
     records.sort(key=lambda r: (str(r[0].get("createdAt")), r[1]))
     out = {"modeBefore": store.mode(), "plugins": [], "connectors": [], "skillMoves": [], "failed": failed,
-           "records": len(records)}
+           "records": len(records), "orphans": [], "conflicts": []}
     for name, key in (("plugins", "id"), ("connectors", "name")):
         seen = {}
-        for data, _ in records:
+        for data, filename in records:
             for entry in data[name]:
+                if not isinstance(entry[key], str):
+                    failed.append("%s: skipped a %s entry whose %s is not text" % (filename, name, key))
+                    continue
                 seen.setdefault(entry[key], [entry.get("enabledBefore"), None])[1] = entry.get("enabledAfter")
         out[name] = [{key: item, "enabledBefore": True, "enabledAfter": False}
                      for item, (before, last) in sorted(seen.items()) if not before and last]
     moves = {}
-    for data, _ in records:
+    for data, filename in records:
         for entry in data["skillMoves"]:
+            if not isinstance(entry["name"], str):
+                failed.append("%s: skipped a skillMoves entry whose name is not text" % filename)
+                continue
             moves.setdefault(entry["name"], [entry["from"], None])[1] = entry["to"]
     for name, (origin, last) in sorted(moves.items()):
         try:
             source, target = store.pair({"from": last, "to": origin})
+            store.movable(source)
         except Bad as error:
             if last != origin and "same name" not in str(error):
                 failed.append("%s: %s" % (name, error))
             continue
         if os.path.lexists(source) and not os.path.lexists(target):
             out["skillMoves"].append({"name": name, "from": source.as_posix(), "to": target.as_posix()})
+        elif os.path.lexists(source) and os.path.lexists(target):
+            out["conflicts"].append({"name": name, "from": source.as_posix(), "to": target.as_posix()})
+    for on, off_name in FOLDERS:
+        off = store.root / off_name
+        for path in sorted(off.iterdir()) if off.is_dir() else []:
+            if path.name.startswith(".") or path.name in moves:
+                continue
+            if on == "skills":
+                if not path.is_dir():
+                    continue
+            elif not path.name.casefold().endswith(".md"):
+                continue
+            else:
+                try:
+                    store.item_path(str(path))
+                    store.movable(path)
+                except Bad as error:
+                    failed.append("%s: %s" % (path.name, error))
+                    continue
+            target = store.root / on / path.name
+            item = {"name": path.name, "from": path.as_posix(), "to": target.as_posix()}
+            if os.path.lexists(target):
+                out["conflicts"].append(item)
+                continue
+            out["orphans"].append(item)
+            if args.include_orphans:
+                out["skillMoves"].append(item)
     return out, 0
 
 
@@ -353,6 +423,13 @@ def cache_put(store, args):
     return {"saved": not store.dry}, 0
 
 
+def clear_cache(store, args):
+    found = store.cache.is_file()
+    if found and not store.dry:
+        store.cache.unlink()
+    return {"cleared": found and not store.dry, "found": found}, 0
+
+
 def payload(args):
     try:
         text = Path(args.file).read_text(encoding="utf-8-sig") if args.file else sys.stdin.buffer.read().decode("utf-8-sig")
@@ -363,7 +440,7 @@ def payload(args):
 
 COMMANDS = {"status": status, "skills": skills, "push": push, "apply-moves": apply_moves, "revert-moves": revert_moves,
             "pop": pop, "skip": skip, "reset-plan": reset_plan, "set-mode": set_mode, "clear-mode": clear_mode,
-            "cache-get": cache_get, "cache-put": cache_put}
+            "cache-get": cache_get, "cache-put": cache_put, "clear-cache": clear_cache}
 
 
 def main(argv=None):
@@ -373,6 +450,7 @@ def main(argv=None):
     ap.add_argument("--mode", help="push: the mode being switched to (omit for a reset)")
     ap.add_argument("--file", help="read JSON from this file instead of stdin")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--include-orphans", action="store_true", help="reset-plan: also move back unrecorded skills and agents")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
     if args.command in ("set-mode", "cache-get", "cache-put") and args.value is None:
@@ -383,7 +461,10 @@ def main(argv=None):
         out, code = {"error": str(error)}, 2
     except OSError as error:
         out, code = {"error": str(error)}, 1
-    sys.stdout.buffer.write((json.dumps(out, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    except Exception as error:  # the caller always gets JSON
+        out, code = {"error": "%s: %s" % (type(error).__name__, error)}, 1
+    text = json.dumps(out, indent=2, ensure_ascii=False) + "\n"
+    sys.stdout.buffer.write(text.encode("utf-8", "backslashreplace"))  # a lone surrogate stays a JSON escape
     return code
 
 

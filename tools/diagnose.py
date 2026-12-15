@@ -3,7 +3,8 @@
 
   python3 tools/diagnose.py [--days N] [--json] [--root DIR]
 
-Combines token_report, output_replay, session_replay and guard_replay. Reads
+Combines token_report, output_replay, session_replay and guard_replay, and the
+measures of playbook_math (modelled ones are labelled estimates). Reads
 ~/.claude/projects, writes nothing, calls no model. Only counts, characters, tool
 names and file base names are printed: never message, command or file text.
 "Recorded" numbers come from what the hooks left in the logs; "estimated" ones
@@ -23,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "setup", "hooks"))
 import output_replay  # noqa: E402
 import playbook_context  # noqa: E402
 import playbook_guard  # noqa: E402
+import playbook_math  # noqa: E402
 import playbook_nudge  # noqa: E402
 import playbook_stop  # noqa: E402
 import session_replay  # noqa: E402
@@ -114,6 +116,44 @@ class Report:
         self.compactions = collections.Counter()
         self.pre_tokens = []
         self.replay = collections.Counter()
+        self.quant = collections.Counter()
+        self.growth = []
+        self.snr = []
+        self.session_turns = []
+
+    def add_quant(self, items):
+        stats = playbook_context.session_stats(items)
+        for key in ("cumulative", "once", "reads", "dup_reads", "dup_chars"):
+            self.quant[key] += stats[key]
+        self.growth += stats["growth"]
+        if stats["turns"]:
+            self.session_turns.append(stats["turns"])
+        if stats["results"]:
+            self.snr.append(playbook_math.context_health(stats["total_signal"], stats["total_noise"])["snr_db"])
+
+    def quantitative(self, tokens):
+        """None wherever there is nothing to divide by."""
+        def mean(values, digits=1):
+            return round(sum(values) / len(values), digits) if values else None
+
+        total = tokens["input"] + tokens["cache_write"] + tokens["cache_read"]
+        uncached = total + 5.0 * tokens["output"]
+        cost = playbook_math.cache_effective_cost(
+            tokens["input"], tokens["cache_write"], tokens["cache_read"], tokens["output"])
+        growth = mean(self.growth, 0)
+        q = self.quant
+        return {
+            "reread_tax_multiplier": round(q["cumulative"] / q["once"], 1) if q["once"] else None,
+            "cache_hit_ratio": round(playbook_math.cache_hit_ratio(tokens["cache_read"], total), 3) if total else None,
+            "effective_cost_index": round(cost / uncached, 3) if uncached else None,
+            "context_snr_db": mean(self.snr),
+            "growth_tokens_per_reply": int(growth) if growth else None,
+            "optimal_reset_replies": playbook_math.optimal_reset_turns(
+                playbook_context.HANDOFF_COST, growth) if growth else None,
+            "mean_session_replies": mean(self.session_turns),
+            "duplicate_reads": q["dup_reads"] if q["reads"] else None,
+            "duplicate_read_chars": q["dup_chars"] if q["reads"] else None,
+        }
 
     def add_usage(self, item, sub):
         message = item["message"]
@@ -250,6 +290,7 @@ class Report:
                     items.append(item)
         self.end_streak(streak)
         if items:
+            self.add_quant(items)
             self.replay["nudges"] += session_replay.failures(items)[1]
             turns, blocked = session_replay.turns(items)
             self.replay["turns"] += turns
@@ -299,6 +340,8 @@ class Report:
                   "tool_results": {"count": self.results, "chars": sum(self.per_tool.values()),
                                    "by_tool": dict(self.per_tool.most_common(6))},
                   "leaks": leaks, "hooks": hooks}
+        result["quantitative"] = self.quantitative(tokens)
+        result["quantitative"]["recommendations"] = recommend_quantitative(result["quantitative"])
         result["active_mode"] = active_mode()
         result["recommendations"] = recommend(result)
         return result
@@ -357,6 +400,48 @@ def recommend(data):
                 "%d oversized %s inputs, %s characters." % (x["count"], name, f"{x['chars']:,}"))
             break
     return out
+
+
+def recommend_quantitative(q):
+    """At most 3, each naming the number it rests on."""
+    out = []
+
+    def add(action, because):
+        out.append({"action": action, "because": because})
+
+    length, best = q["mean_session_replies"], q["optimal_reset_replies"]
+    if best and length and length > 1.5 * best:
+        add("Reset sooner: /handoff, then /clear at a finished step.",
+            "Sessions average %.1f replies; the estimated best is about %d (estimate)." % (length, best))
+    if (q["duplicate_read_chars"] or 0) >= 10000:
+        add("Do not reread an unchanged range; note what was found, or Grep for it.",
+            "%d repeat reads brought in %s characters again (measured)." % (
+                q["duplicate_reads"], f"{q['duplicate_read_chars']:,}"))
+    if q["context_snr_db"] is not None and q["context_snr_db"] < 3:
+        add("Give failing commands and long output to a subagent.",
+            "Average signal to noise of tool results is %.1f dB (estimate)." % q["context_snr_db"])
+    if q["cache_hit_ratio"] is not None and q["cache_hit_ratio"] < 0.5:
+        add("Keep model, tools and instructions unchanged within a session so the cache is reused.",
+            "Only %.0f%% of input tokens came from the cache (measured)." % (100 * q["cache_hit_ratio"]))
+    return out[:3]
+
+
+def quantitative_lines(q):
+    def num(key, form="{:,}"):
+        return "n/a" if q[key] is None else form.format(q[key])
+
+    lines = ["", "(e) Quantitative efficiency",
+             "  reread tax: %s times reading once (estimate)" % num("reread_tax_multiplier"),
+             "  cache hit ratio: %s of input tokens (measured)" % num("cache_hit_ratio", "{:.1%}"),
+             "  effective cost index: %s of the uncached cost (estimate, list price weights)" % num(
+                 "effective_cost_index"),
+             "  context signal to noise: %s (estimate)" % num("context_snr_db", "{} dB"),
+             "  replies per session: %s measured; best reset about %s (estimate, +%s tokens per reply)" % (
+                 num("mean_session_replies"), num("optimal_reset_replies"), num("growth_tokens_per_reply")),
+             "  duplicate reads: %s, %s characters (measured)" % (
+                 num("duplicate_reads"), num("duplicate_read_chars"))]
+    lines += ["  - %s\n    Because: %s" % (x["action"], x["because"]) for x in q["recommendations"]]
+    return lines
 
 
 def analyze(root, days=None):
@@ -420,6 +505,7 @@ def text_report(data):
     lines.insert(1, "Active work mode: %s" % (data["active_mode"] or "none"))
     if not data["recommendations"]:
         lines.append("  none: nothing measured calls for a change")
+    lines += quantitative_lines(data["quantitative"])
     return "\n".join(lines)
 
 

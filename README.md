@@ -7,7 +7,7 @@ A tested setup and a short field guide for [Claude Code](https://code.claude.com
 **For** beginners, who get a safe setup right after install (`/start`, a check before vague requests, explained risk prompts), and experienced users, who save tokens while running multiple agents. [Beginner start](docs/en/21-beginner-start.md) · [Chief orchestrator](docs/en/22-orchestrator.md)
 
 **In 30 seconds**
-- One command adds 12 short working rules, a Bash guard, test-output trimming and a few hooks to `~/.claude`, with a preview, `--check` and a clean undo ([13](docs/en/13-install.md)).
+- One command adds short working rules (common ones plus a block for the current work mode), a Bash guard, test-output trimming and a few hooks to `~/.claude`, with a preview, `--check` and a clean undo ([13](docs/en/13-install.md)).
 - Hugging Face work follows the task size: license, `gated` and download size are checked before code, and weights or `trust_remote_code` wait for your OK ([22](docs/en/22-orchestrator.md)).
 - 22 short docs: the daily loop, CLAUDE.md, review, permissions, sessions, parallel work, MCP, tokens, then patterns for agent pipelines where code, not prompts, enforces the limits.
 - Measured on/off (version 1.x, 9 coding tasks × 3 trials, Sonnet, hidden tests): with the kit 27/27 passed, without it 24/27; 24% fewer tokens and 11% lower cost per trial ([13](docs/en/13-install.md#checked-and-not-checked)). Version 2.0.0 (14 tasks × 3): 42/42 against 41/42 passed, 7% more tokens and 3% more cost ([evals](evals/README.md)).
@@ -50,7 +50,9 @@ python3 install.py --uninstall
 ```
 Read [what it changes](docs/en/13-install.md) first.
 
-**Work modes** (opt-in, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research` and `/data` turn off the plugins and skills a task does not need, after showing the plan and asking once; nothing is uninstalled. They use a built-in preset and search the web only with `--refresh`. `/mode-undo` undoes the last switch, `/mode-reset` returns to the state before the first one, and `--dry-run` writes nothing. The active mode is kept in `~/.claude/mode`; in document, research and data modes the plugin's session hook adds only the non-coding rules.
+**Work modes** (opt-in, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research` and `/data` turn off the plugins and skills a task does not need, after showing the plan and asking once; nothing is uninstalled. They use a built-in preset and search the web only with `--refresh`. `/mode-undo` undoes the last switch or reset. `/mode-reset` turns off what the switches turned on, moves their skills back and clears the mode (it does not re-enable plugins they turned off); it reports orphan and conflicting skills, never overwrites, and takes `--include-orphans` and `--clear-cache` (a cleared cache is not restored). `--dry-run` writes nothing. The non-coding modes may also offer to move `implementer`, `debugger` and `architect` to `agents-off/`.
+
+The active mode is kept in `~/.claude/mode` (coding when unset). `CLAUDE.md` holds only the common rules; a session hook adds that mode's block at startup, `/clear` and compaction, for both `install.py` (Korean if the installed rules are Korean) and the plugin, which adds the common rules too. An install from before this change keeps its old rules and gets no mode block until you run `--uninstall`, then `--apply`. `--modes` also installs a helper script per mode: `code_map.py`, `doc_lint.py`, `research_ledger.py`, `data_profile.py` (in [templates/basic/.claude/skills](templates/basic/.claude/skills)).
 
 **As a plugin** (macOS, Linux, and Windows with Git Bash; do not combine with `install.py`). Hooks, core rules, agents and skills:
 ```text
@@ -67,9 +69,11 @@ Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run l
 |---|---|
 | Command guard (Bash, PowerShell) | Asks before commands that are hard to undo; never approves |
 | Output trim (Bash) | Rewrites a plain test, build or lint command to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no organization policy is detected |
-| Read guard (Read, Grep, Glob) | Refuses whole reads of large files and match-all searches over dependency folders; caps Grep output |
+| Read guard (Read, Grep, Glob) | Refuses whole reads of large files (stricter for logs and data files) and match-all searches over dependency folders; refuses a duplicate or highly repetitive read once or until given a limit; caps Grep output |
+| Syntax check (after edits) | Checks the edited Python, JSON or Markdown file and reports the error; off with `PLAYBOOK_DISABLED_HOOKS=fastcheck` |
 | Session, prompt, compaction and failure notes | Add short text to Claude's context: working rules, vague-request check, context size, progress file, repeated failures |
 
+- **High-risk commands the guard also asks about:** destructive SQL sent to a database client, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, deploy commands (`vercel --prod`, `kubectl apply`, `helm upgrade` and similar), database resets, package publishing, secret-key file reads and environment dumps. It does not see SQL read from files or code run by an interpreter.
 - **Reads:** the session log, your Claude settings files (for the allow rules and working rules) and the project's progress file. Nothing is sent anywhere by the hooks.
 - **Writes:** small state files in `~/.claude`, and full test output in a private log in the temp folder.
 - **Network:** only if you use `/hf-models` or the agents: public Hugging Face API searches with `curl`, and web pages through Claude Code's own tools and permissions.
@@ -98,15 +102,15 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 | Folder | What it is |
 |---|---|
 | [setup/](setup) | What `install.py` puts in `~/.claude`: rules (`CLAUDE.en.md`, `CLAUDE.ko.md`) and [hooks](setup/hooks); also the plugin root (its agents and skills are copies of templates/basic, kept equal by a test) |
-| [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, chief-orchestrator, scout, architect, implementer, debugger, reviewer, web-reader and guide agents ([22](docs/en/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models), `/idea` (plan a rough idea), `/fix` (fix an error and prove it) and `/check` (review changes before saving) skills |
+| [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, chief-orchestrator, scout, architect, implementer, debugger, reviewer, web-reader and guide agents ([22](docs/en/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models), `/idea` (plan a rough idea), `/fix` (fix an error and prove it) and `/check` (review changes before saving) skills, plus the six work-mode commands `/coding`, `/document`, `/research`, `/data`, `/mode-undo` and `/mode-reset` |
 | [templates/agent-pipeline](templates/agent-pipeline) | Multi-agent pipelines: role agents, code veto, JSON handoff, unattended runs |
 | [templates/high-risk](templates/high-risk) | Money, orders, migrations and deploys: dry run by default, typed confirmation, limits enforced in code |
-| [tools/](tools) | Measure and check: diagnostics, token report, guard replay, session replay, eval runner, copy sync, docs checker |
+| [tools/](tools) | Measure and check: setup health audit, diagnostics, token report, guard replay, session replay, eval runner, copy sync, docs checker |
 | [evals/](evals) | 9 small coding tasks (5 hard) with hidden tests, plus 5 onboarding, L1, L2 and L3 [scenarios](evals/README.md), for comparing setups |
 | [docs/en](docs/en), [docs/ko](docs/ko) | The guide, in English and Korean |
 | [tests/](tests) | Unit tests for all of the above |
 
-Check where tokens go (read-only): `python3 tools/diagnose.py --days 7`. After editing agents or skills in `templates/basic/.claude`: `python3 tools/sync_copies.py --apply`.
+Check where tokens go (read-only): `python3 tools/diagnose.py --days 7`. Check the setup's health (read-only; exit 1 on a failure): `python3 tools/doctor.py`. After editing agents or skills in `templates/basic/.claude`: `python3 tools/sync_copies.py --apply`.
 
 ## Find what you need
 | Problem | Read |

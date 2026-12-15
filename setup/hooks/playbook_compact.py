@@ -36,7 +36,7 @@ def main():
     except Exception:
         return 0
     if text:
-        sys.stdout.write(text + "\n")
+        sys.stdout.buffer.write((text + "\n").encode("utf-8"))  # not the console code page
     return 0
 
 

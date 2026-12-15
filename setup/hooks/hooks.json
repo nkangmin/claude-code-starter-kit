@@ -32,6 +32,18 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_fast_check.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_fast_check.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_fast_check.py\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ],
     "PostToolUseFailure": [
       {
         "matcher": "Bash",

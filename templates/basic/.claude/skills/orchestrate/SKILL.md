@@ -20,6 +20,11 @@ A brief is goal, constraints and paths, never pasted history or file contents. E
 Read once: a coupled edit goes to one agent from search to test; hand over paths and line ranges already found so nobody searches or reads them again, and do not reread a file an agent owns, check its test result.
 MCP and web results stay in context on every later turn: ask for few rows and fields (limit, filters, pagination), and when a payload may be large, have a subagent fetch it and return only the answer.
 
+Fan out only independent parts, never more than 4 at once. Two failures in a row on one part: a fresh `debugger` with only the error tail and path:line.
+
+Never: reread a file a subagent already summarized unless you edit it; pass chat history to a subagent (goal, paths, line ranges only); run parallel agents on overlapping files, lockfiles or registries; skip, loosen or mock away a failing test.
+By work mode (`~/.claude/mode`): coding = the levels above; document = `scout` for terms and facts, `implementer` for long drafts, `reviewer` against sources; research = parallel `web-reader`s (10 lines, cited), then you synthesize; data = profile first, `implementer` writes a saved read-only analysis script, `reviewer` checks method. L3 gates apply in every mode.
+
 **4. Failures** Give `debugger` only the failure log and related symbol ranges; apply its minimal patch. Same part fails twice: escalate (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, stop and ask. Record escalations and open risks in PLAN.md, or PROGRESS.md without a plan.
 
 **5. Finish** For L3, `reviewer` checks the diff against PLAN.md. Run the full tests yourself. Report with the same five keys in at most 10 lines; for a beginner add what to do next in plain words.

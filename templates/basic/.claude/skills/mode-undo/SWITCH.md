@@ -16,6 +16,8 @@ Rules:
 - A `claude plugin ... --json` call succeeded only with exit 0 and `"outcome": "ok"`. Pass `--scope user`; a plugin with
   another scope is kept. Check `claude plugin <sub> --help` before first use.
 - One confirmation covers the whole plan.
+- Agents move only when the calling skill offers it: list them in that plan as `skillMoves` named `<name>.md`, between
+  `<claude dir>/agents/` and `agents-off/`. `scout`, `web-reader`, `reviewer`, `chief-orchestrator`, `guide` stay on.
 
 Steps:
 1. Read the current state: `MB status`, `MB skills`, `claude plugin list --json`, and the connector status tool if there is one.

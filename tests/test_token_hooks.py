@@ -16,6 +16,7 @@ HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
 import playbook_context  # noqa: E402
+import playbook_guard  # noqa: E402
 import playbook_nudge as nudge  # noqa: E402
 import playbook_read_guard as guard  # noqa: E402
 import playbook_trim_tests as trim  # noqa: E402
@@ -34,6 +35,13 @@ class Trim(unittest.TestCase):
                         "mypy src", "tsc --noEmit", "eslint .", "next build", "npx tsc -p .", "poetry run pytest -q",
                         "uv run mypy .", "uv run python -m pytest", "python3 -m mypy a", "python3 -m ruff check ."):
             self.assertIsNotNone(self.rewritten(command), command)
+
+    def test_wrapper_and_script_runners_are_wrapped(self):
+        for command in ("./mvnw test", "mvn -B clean verify", "gradle clean build", "./gradlew check",
+                        "npm run lint", "pnpm lint", "yarn run test", "golangci-lint run"):
+            self.assertIsNotNone(self.rewritten(command), command)
+        for command in ("gradle -t test", "./gradlew build --continuous", "pnpm lint:fix"):
+            self.assertIsNone(self.rewritten(command), command)
 
     def test_watch_help_and_compound_commands_are_left_alone(self):
         for command in ("tsc -w", "tsc -p . --watch", "vitest -w", "jest --watchAll", "eslint . | head",
@@ -127,6 +135,16 @@ class Trim(unittest.TestCase):
         for line in lines:
             self.assertIn(line, text)
 
+    def test_failure_keeps_file_and_line_anchors(self):
+        anchors = ["tests/test_a.py:12: KeyError", "C:\\repo\\test_b.py:7: KeyError",
+                   "      at Object.<anonymous> (src/a.test.js:5:18)", " ❯ src/b.test.ts:9:3",
+                   "   at N.T.M() in C:\\repo\\T.cs:line 14", "\tat com.x.FooTest.bar(FooTest.java:12)"]
+        noise = ["ok"] * 120
+        text = self.filtered(noise + [x for a in anchors for x in ("", a)] + noise, 1)
+        for anchor in anchors:
+            self.assertIn(anchor, text)
+        self.assertIn("full output:", text)
+
     def test_log_is_private_and_exit_code_survives(self):
         for shell in filter(shutil.which, ("bash", "zsh")) if os.name != "nt" else ():
             for code in (0, 3):
@@ -146,6 +164,19 @@ class Trim(unittest.TestCase):
         out = io.BytesIO()
         trim.filter_output(io.BytesIO("한글 오류".encode("cp949") + b"\n"), out, 1)
         self.assertEqual(out.getvalue(), "한글 오류".encode("cp949") + b"\n")
+
+
+class CommandGuard(unittest.TestCase):
+    def test_quoted_program_names_are_still_checked(self):
+        for command in ('"rm" -rf ~/project', "'rm' -r src", '"git" push --force origin main', '"sudo" rm -rf /'):
+            self.assertIsNotNone(playbook_guard.check(command), command)
+        for command in ('grep "rm" -r docs', 'git commit -m "sudo" -a'):
+            self.assertIsNone(playbook_guard.check(command), command)
+
+    def test_tmpdir_is_exempt_only_when_it_cannot_be_empty(self):
+        for command in ("rm -rf $TMPDIR/home", "rm -rf ${TMPDIR}/home"):
+            self.assertEqual(playbook_guard.check(command), "recursive delete", command)
+        self.assertIsNone(playbook_guard.check('rm -rf "${TMPDIR:?}/build"'))
 
 
 class ReadGuard(unittest.TestCase):

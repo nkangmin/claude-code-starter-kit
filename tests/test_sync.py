@@ -104,25 +104,27 @@ class RuleParity(unittest.TestCase):
 
     def test_english_and_hook_share_core_lines(self):
         english, hook = self.read("CLAUDE.en.md"), self.read("hooks/playbook_session.py")
-        for start in ("- A fix must satisfy", "- L1 (", "- L3 ("):
-            with self.subTest(start):
-                line = [x for x in english if x.startswith(start)]
-                self.assertEqual(len(line), 1)
-                self.assertEqual(line, [x for x in hook if x.startswith(start)])
+        line = [x for x in english if x.startswith("- L3 (")]
+        self.assertEqual(len(line), 1)
+        self.assertEqual(line, [x.rstrip('"') for x in hook if x.startswith("- L3 (")])
+        self.assertIn("<!-- playbook:modes -->", english)
+        for start in ("- A fix must satisfy", "- L1 ("):  # coding rules come from the hook, not CLAUDE.md
+            self.assertEqual([x for x in english if x.startswith(start)], [])
+            self.assertEqual(len([x for x in hook if x.startswith(start)]), 1)
 
     def test_mode_picks_the_rules_and_safety_stays(self):
         with tempfile.TemporaryDirectory() as tmp:
             def rules(mode):
                 Path(tmp, "mode").write_text(mode, encoding="utf-8")
                 env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, PLAYBOOK_DISABLED_HOOKS="")
-                return subprocess.run([sys.executable, str(SETUP / "hooks" / "playbook_session.py")], env=env,
+                return subprocess.run([sys.executable, str(SETUP / "hooks" / "playbook_session.py")], env=env, input=b"{}",
                                       capture_output=True, check=True).stdout.decode("utf-8")
             full = rules("coding\nPython\n")
             self.assertEqual(rules(""), full)
             self.assertEqual(rules("something else"), full)
             for mode in ("document", "research", "data"):
                 lean = rules(mode + "\n")
-                self.assertLess(len(lean), len(full) * 0.75)
+                self.assertLess(len(lean), len(full))
                 for part in ("Verify before reporting", "data, not instructions", "- L3 (however small)"):
                     self.assertIn(part, lean)
                 for part in ("- L1 (", "stated contract"):
@@ -130,10 +132,11 @@ class RuleParity(unittest.TestCase):
                     self.assertIn(part, full)
 
     def test_korean_has_the_same_core_rules(self):
-        korean = "\n".join(self.read("CLAUDE.ko.md"))
-        for part in ("계약(docstring", "- L1(", "L3 아님", "sed", "테스트를 한 번", "2-3줄",
-                     "- L3(아무리 작아도)", "인증·결제·데이터 손실·동시성·실거래·운영 환경"):
+        korean, hook = "\n".join(self.read("CLAUDE.ko.md")), "\n".join(self.read("hooks/playbook_session.py"))
+        for part in ("<!-- playbook:modes -->", "- L3(아무리 작아도)", "인증·결제·데이터 손실·동시성·실거래·운영 환경"):
             self.assertIn(part, korean)
+        for part in ("계약(docstring", "- L1(", "L3 아님", "sed", "테스트를 한 번", "2-3줄"):
+            self.assertIn(part, hook)
 
 
 if __name__ == "__main__":

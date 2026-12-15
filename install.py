@@ -29,7 +29,7 @@ BEGIN, END = "<!-- playbook:begin -->", "<!-- playbook:end -->"
 MANIFEST = "playbook-manifest.json"
 HOOKS = ["playbook_guard.py", "playbook_trim_tests.py",
          "playbook_nudge.py", "playbook_compact.py", "playbook_stop.py", "playbook_read_guard.py", "playbook_context.py",
-         "playbook_scope.py", "playbook_session.py"]
+         "playbook_scope.py", "playbook_session.py", "playbook_math.py", "playbook_fast_check.py"]
 # (event, matcher on macOS/Linux, matcher on Windows, file); None = no matcher
 EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("PreToolUse", "Bash", "Bash", HOOKS[1]),
@@ -39,7 +39,8 @@ EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
           ("UserPromptSubmit", None, None, HOOKS[6]),
           ("UserPromptSubmit", None, None, HOOKS[7]),
           # adds coach mode; its rules stay silent because CLAUDE.md already has them
-          ("SessionStart", "startup|clear|compact", "startup|clear|compact", HOOKS[8])]
+          ("SessionStart", "startup|clear|compact", "startup|clear|compact", HOOKS[8]),
+          ("PostToolUse", "Edit|Write|MultiEdit", "Edit|Write|MultiEdit", HOOKS[10])]
 STOP = ("Stop", None, None, HOOKS[4])
 # --agents: task-sized team and skills, copied from templates/basic/.claude (paths relative to ~/.claude)
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
@@ -49,13 +50,17 @@ TEAM = (["agents/%s.md" % n for n in ("chief-orchestrator", "scout", "architect"
         + ["skills/start/scan.py"])
 # --modes: work-mode switches with undo
 MODES = (["skills/%s/SKILL.md" % n for n in ("coding", "document", "research", "data", "mode-undo", "mode-reset")]
-         + ["skills/mode-undo/mode_backup.py", "skills/mode-undo/SWITCH.md"])
+         + ["skills/mode-undo/mode_backup.py", "skills/mode-undo/SWITCH.md", "skills/coding/code_map.py",
+            "skills/document/doc_lint.py", "skills/research/research_ledger.py", "skills/data/data_profile.py"])
 RETIRED = ["agents/searcher.md", "skills/team/SKILL.md"]  # replaced by scout and orchestrate
 
 
 def installed_path(root, key):
     """Manifest file keys: a bare hook name, or a path relative to ~/.claude. Other keys give None."""
     if key in TEAM or key in MODES or key in RETIRED:
+        off = root / ("agents-off/" + key[7:])
+        if key.startswith("agents/") and not (root / key).exists() and off.exists():
+            return off  # a mode switch parked it; check, upgrade and uninstall follow it there
         return root / key
     return root / "hooks" / key if key in HOOKS else None
 WINDOWS = os.name == "nt"
@@ -257,7 +262,7 @@ def check(root, settings, record, md):
             problems.append("hooks/%s differs from the repo" % name)
     for key in record["files"]:
         if key in TEAM or key in MODES:
-            target = root / key
+            target = installed_path(root, key)
             if not target.exists():
                 problems.append("%s is missing" % key)
             elif digest(target) != digest(TEAM_SOURCE / key):
@@ -332,10 +337,10 @@ def main(argv=None):
                 if "/skills/" in "/" + name and not any(path.parent.iterdir()):
                     path.parent.rmdir()
         manifest_path.unlink()
-        if any((root / name).exists() and any((root / name).iterdir()) for name in ("skills-off", "mode-backup.history")) \
+        if any((root / name).exists() and any((root / name).iterdir()) for name in ("skills-off", "agents-off", "mode-backup.history")) \
                 or (root / "mode-backup.json").exists():
-            print("Mode switches left records (mode-backup*) or turned-off skills in skills-off/. Move those skills back"
-                  " to skills/ by hand, or reinstall with --modes and run /mode-reset.")
+            print("Mode switches left records (mode-backup*) or turned-off items in skills-off/ or agents-off/. Move them back"
+                  " to skills/ or agents/ by hand, or reinstall with --modes and run /mode-reset.")
         print("Removed what the installer added. Values you changed afterwards were left alone.")
         return 0
 

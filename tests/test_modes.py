@@ -153,6 +153,64 @@ class Engine(unittest.TestCase):
                 self.assertEqual(self.run_mb(*args, "--dry-run", data=data)[0], 0)
                 self.assertEqual(self.files(), before)
 
+    def test_scan_and_push_protect_the_same_names(self):
+        for name in ("Coding", "Fix", "check", "hf-models"):
+            self.skill(name)
+        self.assertEqual({s["name"]: s["protected"] for s in self.run_mb("skills")[1]},
+                         {"Coding": True, "Fix": True, "check": True, "hf-models": True})
+
+    def test_a_protected_skill_that_is_already_off_can_come_back(self):
+        record = {"version": 1, "createdAt": "2026-12-01T00:00:00Z", "modeBefore": None, "plugins": [],
+                  "connectors": [], "skillMoves": [self.move("fix")]}  # recorded before fix was protected
+        self.skill("fix", "skills-off")
+        self.skill("check", "skills-off")  # no record at all
+        (self.root / "mode-backup.json").write_text(json.dumps(record), encoding="utf-8")
+        plan = self.run_mb("reset-plan", "--include-orphans")[1]
+        self.assertEqual(sorted(m["name"] for m in plan["skillMoves"]), ["check", "fix"])
+        self.assertEqual(self.run_mb("apply-moves")[0], 1)  # the old record would turn fix off again
+        self.assertEqual(self.run_mb("revert-moves")[1]["moved"], ["fix"])
+        self.assertTrue((self.root / "skills" / "fix").is_dir())
+
+    def test_several_mode_switches_then_reset_then_undo(self):
+        for name, mode in (("a", "coding"), ("b", "document"), ("c", "data")):
+            self.skill(name)
+            self.switch(mode, skillMoves=[self.move(name)],
+                        plugins=[{"id": name + "@m", "enabledBefore": False, "enabledAfter": True}])
+            self.run_mb("apply-moves")
+            self.run_mb("set-mode", mode)
+        self.skill("mine", "skills-off")  # turned off by hand: no record
+        before = self.files()
+        code, plan = self.run_mb("reset-plan", "--dry-run")
+        self.assertEqual((code, self.files()), (0, before))
+        self.assertEqual(sorted(m["name"] for m in plan["skillMoves"]), ["a", "b", "c"])
+        self.assertEqual([o["name"] for o in plan["orphans"]], ["mine"])
+        self.assertEqual(sorted(p["id"] for p in plan["plugins"]), ["a@m", "b@m", "c@m"])
+        plan = self.run_mb("reset-plan", "--include-orphans")[1]
+        record = {name: plan[name] for name in ("plugins", "connectors", "skillMoves")}
+        self.assertTrue(self.run_mb("push", data=record)[1]["written"])
+        self.run_mb("clear-mode")
+        self.run_mb("apply-moves")
+        self.assertEqual(sorted(p.name for p in (self.root / "skills").iterdir()), ["a", "b", "c", "mine"])
+        self.run_mb("revert-moves")  # /mode-undo right after the reset
+        self.assertEqual(sorted(p.name for p in (self.root / "skills-off").iterdir()), ["a", "b", "c", "mine"])
+
+    def test_reset_reports_a_conflict_and_never_overwrites(self):
+        self.skill("a")
+        self.switch("data", skillMoves=[self.move("a")])
+        self.run_mb("apply-moves")
+        self.skill("a")  # a new skill took the old name
+        plan = self.run_mb("reset-plan", "--include-orphans")[1]
+        self.assertEqual((plan["skillMoves"], [c["name"] for c in plan["conflicts"]]), ([], ["a"]))
+
+    def test_clear_cache_only_when_asked_and_not_on_a_dry_run(self):
+        self.run_mb("cache-put", "data", data=["x"])
+        self.run_mb("reset-plan")
+        path = self.root / "mode-research-cache.json"
+        self.assertTrue(self.run_mb("clear-cache", "--dry-run")[1]["found"])
+        self.assertTrue(path.is_file())
+        self.assertTrue(self.run_mb("clear-cache")[1]["cleared"])
+        self.assertFalse(path.exists())
+
     def test_research_cache_expires_after_seven_days(self):
         self.run_mb("cache-put", "data", data=["x"])
         self.assertEqual(self.run_mb("cache-get", "data")[1]["items"], ["x"])
@@ -173,6 +231,82 @@ class Engine(unittest.TestCase):
         (self.root / "mode-backup.json").write_text(json.dumps(record), encoding="utf-8")
         self.assertEqual(self.run_mb("revert-moves")[1]["moved"], ["a"])
         self.assertEqual([s["name"] for s in self.run_mb("skills")[1] if s["on"]], ["a"])
+
+
+class Agents(unittest.TestCase):
+    setUp, run_mb, switch, files = Engine.setUp, Engine.run_mb, Engine.switch, Engine.files
+
+    def agent(self, name, folder="agents"):
+        path = self.root / folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+        return path
+
+    def move(self, name, source="agents", target="agents-off"):
+        return {"name": name, "from": str(self.root / source / name), "to": str(self.root / target / name)}
+
+    def test_agent_move_undo_and_reset(self):
+        self.agent("debugger.md")
+        self.switch("data", skillMoves=[self.move("debugger.md")])
+        self.assertEqual(self.run_mb("apply-moves")[1]["moved"], ["debugger.md"])
+        self.assertTrue((self.root / "agents-off" / "debugger.md").is_file())
+        self.assertEqual(self.run_mb("revert-moves")[1]["moved"], ["debugger.md"])
+        self.run_mb("apply-moves")
+        self.agent("mine.md", "agents-off")
+        plan = self.run_mb("reset-plan")[1]
+        self.assertEqual([m["name"] for m in plan["skillMoves"]], ["debugger.md"])
+        self.assertEqual([m["name"] for m in plan["orphans"]], ["mine.md"])
+        plan = self.run_mb("reset-plan", "--include-orphans")[1]
+        self.assertTrue(self.run_mb("push", data={"skillMoves": plan["skillMoves"]})[1]["written"])
+        self.run_mb("apply-moves")
+        self.assertEqual(sorted(p.name for p in (self.root / "agents").iterdir()), ["debugger.md", "mine.md"])
+
+    def test_protected_agents_stay_on_but_can_come_back(self):
+        names = ["scout.md", "Web-Reader.MD", "reviewer.md.", "chief-orchestrator.md", "GUIDE.md"]
+        for name in names:
+            self.agent(name.rstrip("."))
+        out = self.switch("data", skillMoves=[self.move(n) for n in names])
+        self.assertEqual(out["backup"]["skillMoves"], [])
+        self.assertEqual(len(out["rejected"]), 5)
+        self.agent("guide.md", "agents-off")
+        (self.root / "agents" / "GUIDE.md").unlink()
+        self.switch("coding", skillMoves=[self.move("guide.md", "agents-off", "agents")])
+        self.assertEqual(self.run_mb("apply-moves")[1]["moved"], ["guide.md"])
+
+    def test_agent_moves_stay_inside_the_two_folders_and_never_overwrite(self):
+        self.agent("a.md")
+        self.agent("a.md", "agents-off")
+        self.agent("b.md")
+        (self.root / "agents" / "dir.md").mkdir()
+        (self.root / "skills").mkdir()
+        bad = [self.move("a.md"), self.move("dir.md"), self.move("b.md", target="skills-off"),
+               {"name": "c.md", "from": str(self.root / "agents" / ".." / "c.md"),
+                "to": str(self.root / "agents-off" / "c.md")}]
+        out = self.switch("data", skillMoves=bad)
+        self.assertEqual((out["backup"]["skillMoves"], len(out["rejected"])), ([], 4))
+
+    def test_linked_agents_are_refused(self):
+        outside = self.root / "outside.md"
+        outside.write_text("x", encoding="utf-8")
+        (self.root / "agents").mkdir()
+        try:
+            os.symlink(outside, self.root / "agents" / "link.md")
+        except OSError:
+            self.skipTest("symlinks not available")
+        out = self.switch("data", skillMoves=[self.move("link.md")])
+        self.assertIn("regular", out["rejected"][0]["reason"])
+
+    def test_reset_plan_skips_entries_without_a_text_name(self):
+        record = {"version": 1, "createdAt": "2026-12-01T00:00:00Z", "modeBefore": None,
+                  "plugins": [{"id": None, "enabledBefore": False, "enabledAfter": True},
+                              {"id": "p@m", "enabledBefore": False, "enabledAfter": True}],
+                  "connectors": [{"name": ["x"], "enabledBefore": False, "enabledAfter": True}],
+                  "skillMoves": [{"name": ["x"], "from": 1, "to": 2}, self.move("\ud800.md")]}
+        (self.root / "mode-backup.json").write_text(json.dumps(record), encoding="utf-8")
+        code, out = self.run_mb("reset-plan")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([p["id"] for p in out["plugins"]], ["p@m"])
+        self.assertEqual(len([f for f in out["failed"] if "not text" in f]), 3)
 
 
 class Install(unittest.TestCase):
@@ -200,3 +334,36 @@ class Install(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModeHooks(unittest.TestCase):
+    """The read guard and the stop gate follow the work mode."""
+
+    def hook(self, name, payload, mode):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "mode").write_text(mode + "\n", encoding="utf-8")
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, PLAYBOOK_DISABLED_HOOKS="")
+            done = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / name)], env=env, check=True,
+                                  input=json.dumps(payload).encode("utf-8"), capture_output=True)
+        return done.stdout.decode("utf-8")
+
+    def test_data_mode_points_large_data_reads_at_the_profiler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "rows.json")
+            path.write_text("[%s]" % ",".join(["1"] * 5999), encoding="utf-8")  # just under the 12 KB density check
+            call = {"tool_name": "Read", "tool_input": {"file_path": str(path)}, "cwd": tmp}
+            self.assertEqual(self.hook("playbook_read_guard.py", call, "coding"), "")
+            self.assertIn("data_profile.py", self.hook("playbook_read_guard.py", call, "data"))
+            call["tool_input"]["limit"] = 20
+            self.assertEqual(self.hook("playbook_read_guard.py", call, "data"), "")
+
+    def test_stop_gate_counts_document_edits_only_in_document_mode(self):
+        entries = [{"type": "user", "message": {"role": "user", "content": "write it"}},
+                   {"type": "assistant", "message": {"role": "assistant", "content": [
+                       {"type": "tool_use", "name": "Write", "input": {"file_path": "report.md"}}]}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "t.jsonl")
+            log.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+            call = {"transcript_path": str(log), "stop_hook_active": False}
+            self.assertEqual(self.hook("playbook_stop.py", call, "coding"), "")
+            self.assertIn("doc_lint.py", self.hook("playbook_stop.py", call, "document"))
