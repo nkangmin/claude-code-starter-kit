@@ -79,7 +79,8 @@ class Structure(unittest.TestCase):
                     self.assertEqual(len({a or b for a, b in files}), 1)
                     named.add(files[0][0])
         self.assertTrue(all((SETUP / "hooks" / n).is_file() for n in named))
-        self.assertEqual(named, set(install.HOOKS) - {"playbook_stop.py", "playbook_math.py"} | {"playbook_session.py"})
+        self.assertEqual(named, {"playbook_dispatch.py", "playbook_read_guard.py", "playbook_fast_check.py",
+                                 "playbook_nudge.py"})  # the dispatcher imports the other hooks
 
     @unittest.skipIf(os.name == "nt", "needs a POSIX shell on PATH")
     def test_plugin_command_falls_back_when_python3_is_missing(self):
@@ -89,7 +90,7 @@ class Structure(unittest.TestCase):
         for name in ("python3", "python"):
             (folder / name).chmod(0o755)
         hooks = json.loads((SETUP / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        command = hooks["PreToolUse"][0]["hooks"][0]["command"]
+        command = hooks["PreToolUse"][1]["hooks"][0]["command"]
         out = subprocess.run(["bash", "-c", command], input='{"tool_input": {"command": "rm -rf src"}}',
                              capture_output=True, text=True, encoding="utf-8", check=True,
                              env=dict(os.environ, PATH="%s:%s" % (folder, os.environ["PATH"]),

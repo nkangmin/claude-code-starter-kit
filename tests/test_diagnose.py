@@ -139,6 +139,55 @@ class Diagnose(unittest.TestCase):
         self.assertIn("not measurable", out)
         self.assertIn("none found", out)
 
+    def resets(self, count, write):
+        rows = []
+        for n in range(count):
+            rows.append({"type": "system", "subtype": "compact_boundary", "uuid": "b%d" % n, "timestamp": NOW})
+            for k in range(3):
+                row = reply("r%d-%d" % (n, k), "r%d-%d" % (n, k), 1, read=1000)
+                row["message"]["usage"].update(input_tokens=0, cache_creation_input_tokens=write)
+                rows.append(row)
+        return rows
+
+    def test_handoff_cost(self):
+        self.write("p/s.jsonl", self.resets(4, 40_000))
+        cost = json.loads(self.run_tool("--json"))["reset_cost"]
+        self.assertEqual((cost["resets"], cost["handoff_cost_estimate"], cost["suggested"]), (4, None, None))
+        self.assertIn("assumption; 4 resets", self.run_tool())
+        clear = [line("user", "<command-name>/clear</command-name>", "cl")]
+        for k in range(3):
+            row = reply("c%d" % k, "c%d" % k, 1, read=0)
+            row["message"]["usage"].update(input_tokens=0, cache_creation_input_tokens=40_000)
+            clear.append(row)
+        self.write("p/t.jsonl", clear)
+        cost = json.loads(self.run_tool("--json"))["reset_cost"]
+        self.assertEqual((cost["resets"], cost["compactions"], cost["clears"]), (5, 4, 1))
+        self.assertEqual(cost["handoff_cost_estimate"], 1_500_000)  # 3 x 1.25 x 40,000 / 0.1
+        self.assertEqual(cost["suggested"], 1_500_000)
+        self.assertIn("PLAYBOOK_HANDOFF_COST=1500000", self.run_tool())
+
+    def test_reread_tax_per_session(self):
+        self.write("p/s.jsonl", [reply("a", "a", 1, read=70), reply("b", "b", 1, read=170)])
+        cost = json.loads(self.run_tool("--json"))["reset_cost"]
+        self.assertEqual((cost["sessions"], cost["reread_tax_median"]), (1, 1.5))  # (100 + 200) / 200
+
+    def test_routing(self):
+        def launch(uid, mid):
+            row = call(uid, "Agent", {"prompt": SECRET, "model": SECRET})
+            row["message"]["id"] = mid
+            return row
+
+        sub = reply("sm", "sm", 1)
+        sub["message"]["model"] = "claude-haiku-" + SECRET
+        self.write("p/s.jsonl", [launch("1", "m"), launch("2", "m"), launch("3", "n")])
+        self.write("p/s/subagents/a.jsonl", [sub])
+        out = self.run_tool("--json")
+        routing = json.loads(out)["routing"]
+        self.assertEqual((routing["launches"], routing["parallel_replies"], routing["largest_batch"]), (3, 1, 2))
+        self.assertEqual(routing["subagent_calls_by_model"], {"haiku": 1})
+        self.assertEqual((routing["assumed_parallel_bound"], routing["assumed_cheap_pass_needed"]), (2, 0.7))
+        self.assertNotIn(SECRET, out + self.run_tool())
+
     def test_recommended_names_exist(self):
         def read(*parts):
             with open(os.path.join(REPO, *parts), encoding="utf-8") as f:

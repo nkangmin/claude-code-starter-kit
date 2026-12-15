@@ -16,6 +16,7 @@ import datetime
 import glob
 import json
 import os
+import statistics
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,14 @@ READ_DENY = "Playbook read guard:"
 STOP_MARK = playbook_stop.REASON.split(",")[0]  # "Playbook: you edited code this turn and ran nothing..."
 NUDGE_MARKS = ("Bash calls in a row have failed", "the same command failed twice")
 REJECTED = "doesn't want to proceed"
+CLEAR_MARK = "<command-name>/clear</command-name>"
+REBUILD_REPLIES = 3  # replies after a reset whose fresh tokens count as rebuilding the context
+MIN_RESETS = 5  # fewer resets than this and H stays the configured assumption
+CACHE_READ_PRICE = 0.10  # as in playbook_math.cache_effective_cost
+MODELS = ("haiku", "sonnet", "opus")
+# Assumptions of the routing model; the logs record none of them.
+PARALLEL_P, OVERHEAD_C = 0.7, 0.1
+CHEAP_COST, STRONG_COST, STRONG_PASS, DEBUG_COST = 1, 3, 0.9, 10
 
 
 def clean(item):
@@ -120,6 +129,96 @@ class Report:
         self.growth = []
         self.snr = []
         self.session_turns = []
+        self.session_tax = []
+        self.rebuild = []  # (kind of reset, fresh-token units spent in the replies after it)
+        self.batches = collections.Counter()  # message id -> subagents it launched
+        self.launches = set()
+        self.sub_models = {}  # message id of a subagent call -> model family
+
+    def add_resets(self, items):
+        """Reread tax of one session, and what the replies after each compaction or /clear cost."""
+        stretches, sizes, replies = [], [], set()
+        pending, kind = None, None  # costs of the replies since the last reset
+        for item in items:
+            if item.get("type") == "system" and item.get("subtype") == "compact_boundary":
+                stretches.append(sizes)
+                sizes, pending, kind = [], [], "compaction"
+                continue
+            message = item["message"]
+            content = message.get("content")
+            if not replies and item.get("type") == "user" and isinstance(content, str) and CLEAR_MARK in content[:200]:
+                pending, kind = [], "clear"
+            usage = message.get("usage")
+            if item.get("type") != "assistant" or not isinstance(usage, dict):
+                continue
+            fresh, write, read = (v if isinstance(v, int) else 0 for v in (usage.get(k) for k in (
+                "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")))
+            key = str(message.get("id") or item.get("uuid") or len(replies))
+            size = fresh + write + read
+            if not size or key in replies:
+                continue
+            replies.add(key)
+            if sizes and size < 0.7 * sizes[-1]:  # a reset of unknown kind: no cost is taken from it
+                stretches.append(sizes)
+                sizes, pending = [], None
+            sizes.append(size)
+            if pending is not None:
+                pending.append(playbook_math.cache_effective_cost(fresh, write, 0, 0))
+                if len(pending) == REBUILD_REPLIES:
+                    self.rebuild.append((kind, sum(pending)))
+                    pending = None
+        stretches.append(sizes)
+        total = once = 0.0
+        for run in filter(None, stretches):
+            deltas = [0] + [max(0, b - a) for a, b in zip(run, run[1:])]
+            weight = run[0] + sum(deltas)
+            total += playbook_math.reread_tax(run[0], deltas) * weight
+            once += weight
+        if once:
+            self.session_tax.append(total / once)
+
+    def add_routing(self, item, sub):
+        message = item["message"]
+        if item.get("type") != "assistant":
+            return
+        if sub:
+            model = str(message.get("model") or "")
+            if isinstance(message.get("usage"), dict) and model != "<synthetic>":
+                family = next((m for m in MODELS if m in model), "other")
+                self.sub_models[str(message.get("id") or item.get("uuid"))] = family
+            return
+        content = message.get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use" and block.get("name") in ("Task", "Agent"):
+                use_id = str(block.get("id"))
+                if use_id not in self.launches:
+                    self.launches.add(use_id)
+                    self.batches[str(message.get("id") or item.get("uuid"))] += 1
+
+    def reset_cost(self):
+        taxes = sorted(self.session_tax)
+        current = playbook_context.HANDOFF_COST
+        kinds = collections.Counter(kind for kind, _ in self.rebuild)
+        estimate = None
+        if len(self.rebuild) >= MIN_RESETS:
+            units = statistics.median(cost for _, cost in self.rebuild)
+            estimate = int(round(units / CACHE_READ_PRICE, -4))
+        suggested = estimate if estimate and not current / 2 < estimate < current * 2 else None
+        return {"sessions": len(taxes),
+                "reread_tax_median": round(statistics.median(taxes), 1) if taxes else None,
+                "reread_tax_highest": round(taxes[-1], 1) if taxes else None,
+                "resets": len(self.rebuild), "compactions": kinds["compaction"], "clears": kinds["clear"],
+                "handoff_cost_estimate": estimate, "handoff_cost_current": current, "suggested": suggested}
+
+    def routing(self):
+        strong = playbook_math.expected_model_cost(STRONG_COST, STRONG_PASS, DEBUG_COST)
+        cheap_pass_needed = round(1 - (strong - CHEAP_COST) / DEBUG_COST, 1)
+        return {"launches": len(self.launches),
+                "parallel_replies": sum(n > 1 for n in self.batches.values()),
+                "largest_batch": max(self.batches.values(), default=0),
+                "subagent_calls_by_model": dict(collections.Counter(self.sub_models.values()).most_common()),
+                "assumed_parallel_bound": playbook_math.optimal_parallel_agents(PARALLEL_P, OVERHEAD_C),
+                "assumed_cheap_pass_needed": cheap_pass_needed}
 
     def add_quant(self, items):
         stats = playbook_context.session_stats(items)
@@ -283,6 +382,7 @@ class Report:
                 self.seen.add(uuid)
             sidechain = sub or bool(item.get("isSidechain"))
             self.add_usage(item, sidechain)
+            self.add_routing(item, sidechain)
             self.add_hook(item)
             if not sidechain:
                 self.add_tools(item, streak)
@@ -291,6 +391,7 @@ class Report:
         self.end_streak(streak)
         if items:
             self.add_quant(items)
+            self.add_resets(items)
             self.replay["nudges"] += session_replay.failures(items)[1]
             turns, blocked = session_replay.turns(items)
             self.replay["turns"] += turns
@@ -342,6 +443,8 @@ class Report:
                   "leaks": leaks, "hooks": hooks}
         result["quantitative"] = self.quantitative(tokens)
         result["quantitative"]["recommendations"] = recommend_quantitative(result["quantitative"])
+        result["reset_cost"] = self.reset_cost()
+        result["routing"] = self.routing()
         result["active_mode"] = active_mode()
         result["recommendations"] = recommend(result)
         return result
@@ -444,6 +547,39 @@ def quantitative_lines(q):
     return lines
 
 
+def reset_lines(r):
+    lines = ["", "(f) Reread tax and handoff cost"]
+    if r["sessions"]:
+        lines.append("  reread tax per session: median %sx, highest %sx over %d sessions (estimate)" % (
+            r["reread_tax_median"], r["reread_tax_highest"], r["sessions"]))
+    else:
+        lines.append("  reread tax per session: not measurable")
+    if r["handoff_cost_estimate"] is None:
+        lines.append("  handoff cost H: %s (assumption; %d resets with %d replies after them, %d needed to estimate)" % (
+            f"{r['handoff_cost_current']:,}", r["resets"], REBUILD_REPLIES, MIN_RESETS))
+    else:
+        lines.append("  handoff cost H: about %s (estimate from %d resets: %d compactions, %d /clear)" % (
+            f"{r['handoff_cost_estimate']:,}", r["resets"], r["compactions"], r["clears"]))
+        lines.append("    median of input + 1.25 x cache writes in the first %d replies after a reset, / %.1f; "
+                     "leaves out writing the summary or note" % (REBUILD_REPLIES, CACHE_READ_PRICE))
+    if r["suggested"]:
+        lines.append("  suggested: PLAYBOOK_HANDOFF_COST=%d (now %d)" % (r["suggested"], r["handoff_cost_current"]))
+    return lines
+
+
+def routing_lines(r):
+    models = ", ".join("%s %d" % x for x in r["subagent_calls_by_model"].items())
+    return ["", "(g) Routing and parallelism",
+            "  subagent launches: %d; replies launching 2 or more at once: %d, largest %d (measured)" % (
+                r["launches"], r["parallel_replies"], r["largest_batch"]),
+            "  subagent API replies by model: %s (measured)" % (models or "none"),
+            "  parallel agents worth running: about %d (assumption: %.0f%% of the work splits, %.0f%% overhead each)" % (
+                r["assumed_parallel_bound"], 100 * PARALLEL_P, 100 * OVERHEAD_C),
+            "  a cheaper model pays off above about %.0f%% first-pass success (assumption: cost %d against %d at "
+            "%.0f%%, debugging %d); the logs do not record success" % (
+                100 * r["assumed_cheap_pass_needed"], CHEAP_COST, STRONG_COST, 100 * STRONG_PASS, DEBUG_COST)]
+
+
 def analyze(root, days=None):
     since = None
     if days is not None:
@@ -506,6 +642,7 @@ def text_report(data):
     if not data["recommendations"]:
         lines.append("  none: nothing measured calls for a change")
     lines += quantitative_lines(data["quantitative"])
+    lines += reset_lines(data["reset_cost"]) + routing_lines(data["routing"])
     return "\n".join(lines)
 
 

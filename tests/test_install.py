@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -95,7 +96,7 @@ class Installer(unittest.TestCase):
             run(self.dir, "--apply")
             settings = read(self.dir / "settings.json")
             groups = settings["hooks"]["PreToolUse"][1:]
-            self.assertEqual([g["matcher"] for g in groups], ["Bash|PowerShell", "Bash", "Read|Grep|Glob"])
+            self.assertEqual([g["matcher"] for g in groups], ["Bash|PowerShell", "Read|Grep|Glob", "Edit|Write|MultiEdit|NotebookEdit"])
             for group in groups:
                 handler = group["hooks"][0]
                 self.assertEqual(handler["command"], Path(sys.executable).as_posix())
@@ -127,12 +128,55 @@ class Installer(unittest.TestCase):
         run(self.dir, "--apply")
         hooks = read(self.dir / "settings.json")["hooks"]
         self.assertEqual(hooks["PostToolUseFailure"][0]["matcher"], "Bash")
-        self.assertEqual(hooks["SessionStart"][0]["matcher"], "compact")
+        self.assertEqual(hooks["SessionStart"][0]["matcher"], "startup|clear|compact")
         self.assertNotIn("Stop", hooks)
         run(self.dir, "--apply", "--stop-gate")
         self.assertNotIn("matcher", read(self.dir / "settings.json")["hooks"]["Stop"][0])
         run(self.dir, "--uninstall")
         self.assertEqual(read(self.dir / "settings.json"), self.original)
+
+
+class RulesUpgrade(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.user = "# mine\r\nkeep this\r\n"
+        (self.dir / "CLAUDE.md").write_bytes(self.user.encode())
+        run(self.dir, "--apply", "--lang", "ko")
+        self.manifest = self.dir / install.MANIFEST
+        self.record = read(self.manifest)
+
+    def age(self, edit=False):
+        md_path = self.dir / "CLAUDE.md"
+        old = self.record["md"].replace("\n", "\r\n")
+        older = old.replace(install.END, "old rule 한국어\r\n" + install.END)
+        text = md_path.read_bytes().decode()
+        md_path.write_bytes(text.replace(old, older).encode())
+        self.record["md"] = older.replace("\r\n", "\n")
+        self.manifest.write_text(json.dumps(self.record))
+        if edit:
+            md_path.write_bytes(md_path.read_bytes().replace(b"old rule", b"my edit"))
+
+    def test_unedited_old_block_is_updated_and_uninstall_restores(self):
+        self.age()
+        run(self.dir, "--apply")
+        text = (self.dir / "CLAUDE.md").read_bytes().decode()
+        self.assertIn("<!-- playbook:modes -->", text)
+        self.assertNotIn("old rule", text)
+        self.assertTrue(text.startswith(self.user))
+        self.assertEqual(run(self.dir, "--check"), 0)
+        run(self.dir, "--uninstall")
+        self.assertEqual((self.dir / "CLAUDE.md").read_bytes().decode(), self.user)
+
+    def test_hand_edited_block_is_kept(self):
+        self.age(edit=True)
+        before = (self.dir / "CLAUDE.md").read_bytes()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            install.main(["--claude-dir", str(self.dir), "--apply"])
+        self.assertEqual((self.dir / "CLAUDE.md").read_bytes(), before)
+        self.assertIn("was kept", out.getvalue())
 
 
 class RoundTrip(unittest.TestCase):
@@ -377,9 +421,9 @@ class Hooks(unittest.TestCase):
 
     def test_guard_asks_before_shell_reads_of_secrets(self):
         for command in ["cat .env", "head -3 .env.local", "source ./.env", "ls ~/.ssh", "cat $HOME/.aws/credentials",
-                        'cat "$HOME/.ssh/id_rsa"', 'cp "${HOME}/.aws/config" .']:
+                        'cat "$HOME/.ssh/id_rsa"', 'cp "${HOME}/.aws/config" .', "cat .envrc"]:
             self.assertEqual(hook("playbook_guard.py", command)["permissionDecision"], "ask", command)
-        for command in ["cp .env.example .env.example.bak", "python3 -m venv .venv", "cat .envrc", "ls app.env.d",
+        for command in ["cp .env.example .env.example.bak", "python3 -m venv .venv", "ls app.env.d",
                         "grep -n '.env' docs/a.md",
                         'echo "see ~/.aws/config"']:
             self.assertIsNone(hook("playbook_guard.py", command), command)
@@ -459,6 +503,10 @@ class Hooks(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
         self.assertEqual(self.call("playbook_compact.py", {"cwd": str(folder)}, env), "")
         (folder / "PLAN.md").write_text("step 2 of 5\n" + "x" * 9000)
+        cfg = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, cfg)
+        (cfg / ".claude.json").write_text(json.dumps({"projects": {folder.resolve().as_posix(): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
+        env = dict(env, CLAUDE_CONFIG_DIR=str(cfg))
         out = self.call("playbook_compact.py", {"cwd": str(folder)}, env)
         self.assertTrue(out.startswith("Progress file PLAN.md"))
         self.assertLess(len(out), 10000)
@@ -497,6 +545,113 @@ class PublishScan(unittest.TestCase):
             self.assertTrue(scanner.findings("a.txt", text), text)
         for text in [home + "you/x", "rm -rf /tmp/.." + home + "me", "/home/" + "me/"]:
             self.assertFalse(scanner.findings("a.txt", text), text)
+
+
+class Robustness(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+
+    def files(self):
+        return sorted(str(p) for p in self.dir.rglob("*"))
+
+    def test_non_utf8_claude_md_refused_in_every_mode(self):
+        (self.dir / "CLAUDE.md").write_bytes("한글 규칙\n".encode("cp949"))
+        before = self.files()
+        for mode in ("--apply", "--check", "--uninstall"):
+            with self.assertRaises(SystemExit) as e:
+                run(self.dir, mode)
+            self.assertIn("not UTF-8; nothing changed", str(e.exception))
+        self.assertEqual(self.files(), before)
+        self.assertEqual((self.dir / "CLAUDE.md").read_bytes(), "한글 규칙\n".encode("cp949"))
+
+    def test_quoted_markers_in_prose_are_not_a_block(self):
+        prose = "Docs say `%s` starts and `%s` ends the block.\n" % (install.BEGIN, install.END)
+        (self.dir / "CLAUDE.md").write_text(prose, encoding="utf-8")
+        run(self.dir, "--apply")
+        md = (self.dir / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertTrue(md.startswith(prose))
+        self.assertTrue(install.has_block(md))
+        self.assertEqual(run(self.dir, "--check"), 0)
+
+    def test_read_only_files_refuse_cleanly_and_rerun_works(self):
+        for name in ("CLAUDE.md", "settings.json"):
+            path = self.dir / name
+            path.write_text("x\n" if name == "CLAUDE.md" else "{}", encoding="utf-8")
+            os.chmod(path, stat.S_IREAD)
+            self.addCleanup(os.chmod, path, stat.S_IWRITE | stat.S_IREAD)
+            before = self.files()
+            with self.assertRaises(SystemExit) as e:
+                run(self.dir, "--apply")
+            self.assertIn("read-only", str(e.exception))
+            self.assertEqual(self.files(), before)  # no hooks, backups, manifest or .tmp
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        self.assertEqual(run(self.dir, "--apply"), 0)
+        self.assertEqual(run(self.dir, "--check"), 0)
+
+    def test_stale_read_only_tmp_does_not_break_write(self):
+        tmp = self.dir / "settings.json.tmp"
+        tmp.write_text("old")
+        os.chmod(tmp, stat.S_IREAD)
+        install.write(self.dir / "settings.json", "{}")
+        self.assertFalse(tmp.exists())
+        self.assertEqual((self.dir / "settings.json").read_text(), "{}")
+
+    def test_other_interpreter_is_replaced_in_place_not_duplicated(self):
+        run(self.dir, "--apply")
+        path = self.dir / "settings.json"
+        data = read(path)
+        for groups in data["hooks"].values():
+            for group in groups:
+                for h in group["hooks"]:
+                    if "args" in h:
+                        h["command"] = "C:/fake/venv-one/python.exe"
+                    else:
+                        h["command"] = h["command"].replace("python3", "/fake/venv-one/python", 1)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(run(self.dir, "--check"), 1)  # interpreter does not exist
+        run(self.dir, "--apply")
+        after = read(path)
+        keys = [install.script_key(h) for groups in after["hooks"].values() for g in groups for h in g["hooks"]]
+        self.assertEqual(len(keys), len(install.EVENTS))
+        self.assertNotIn("venv-one", json.dumps(after))
+        self.assertEqual(run(self.dir, "--check"), 0)
+
+    def test_duplicate_handlers_are_flagged_by_check_and_doctor(self):
+        run(self.dir, "--apply")
+        path = self.dir / "settings.json"
+        data = read(path)
+        first = data["hooks"]["PreToolUse"][0]
+        second = json.loads(json.dumps(first))
+        second["hooks"][0]["command"] = "/fake/other/python"
+        data["hooks"]["PreToolUse"].append(second)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(run(self.dir, "--check"), 1)
+        self.assertTrue(any("registered 2 times" in p for p in install.hook_problems(data)))
+        run(self.dir, "--apply")
+        self.assertEqual(run(self.dir, "--check"), 0)
+
+    def test_lost_manifest_is_readopted(self):
+        run(self.dir, "--apply")
+        (self.dir / install.MANIFEST).unlink()
+        run(self.dir, "--apply")
+        record = read(self.dir / install.MANIFEST)
+        self.assertEqual(set(record["files"]), set(install.HOOKS))
+        self.assertTrue(record["hooks"] and record["md"])
+        self.assertEqual(run(self.dir, "--check"), 0)
+        run(self.dir, "--uninstall")
+        self.assertFalse((self.dir / "hooks" / install.HOOKS[0]).exists())
+        self.assertNotIn(install.BEGIN, (self.dir / "CLAUDE.md").read_text(encoding="utf-8") if (self.dir / "CLAUDE.md").exists() else "")
+
+    def test_lost_manifest_still_refuses_edited_hook(self):
+        run(self.dir, "--apply")
+        (self.dir / install.MANIFEST).unlink()
+        hook_file = self.dir / "hooks" / install.HOOKS[0]
+        hook_file.write_text("# mine\n")
+        with self.assertRaises(SystemExit):
+            run(self.dir, "--apply")
+        self.assertEqual(hook_file.read_text(), "# mine\n")
 
 
 if __name__ == "__main__":

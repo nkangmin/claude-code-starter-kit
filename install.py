@@ -19,7 +19,9 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
 import sys
 import time
 from pathlib import Path
@@ -29,18 +31,23 @@ BEGIN, END = "<!-- playbook:begin -->", "<!-- playbook:end -->"
 MANIFEST = "playbook-manifest.json"
 HOOKS = ["playbook_guard.py", "playbook_trim_tests.py",
          "playbook_nudge.py", "playbook_compact.py", "playbook_stop.py", "playbook_read_guard.py", "playbook_context.py",
-         "playbook_scope.py", "playbook_session.py", "playbook_math.py", "playbook_fast_check.py"]
+         "playbook_scope.py", "playbook_session.py", "playbook_math.py", "playbook_fast_check.py",
+         "playbook_state.py", "playbook_edit_guard.py", "playbook_orchestrate_guard.py", "playbook_router.py",
+         "playbook_dispatch.py"]
+# one process per event: the dispatcher runs these sub-hooks in order (they stay installed; it imports them)
+DISPATCH = {"pre-bash": [HOOKS[0], HOOKS[1]], "pre-edit": [HOOKS[12], HOOKS[13]],
+            "user-prompt": [HOOKS[6], HOOKS[7], HOOKS[14]], "session-start": [HOOKS[8], HOOKS[3]]}
+D = HOOKS[15] + ":"
 # (event, matcher on macOS/Linux, matcher on Windows, file); None = no matcher
-EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", HOOKS[0]),
-          ("PreToolUse", "Bash", "Bash", HOOKS[1]),
+EVENTS = [("PreToolUse", "Bash", "Bash|PowerShell", D + "pre-bash"),
           ("PostToolUseFailure", "Bash", "Bash", HOOKS[2]),
-          ("SessionStart", "compact", "compact", HOOKS[3]),
           ("PreToolUse", "Read|Grep|Glob", "Read|Grep|Glob", HOOKS[5]),
-          ("UserPromptSubmit", None, None, HOOKS[6]),
-          ("UserPromptSubmit", None, None, HOOKS[7]),
-          # adds coach mode; its rules stay silent because CLAUDE.md already has them
-          ("SessionStart", "startup|clear|compact", "startup|clear|compact", HOOKS[8]),
-          ("PostToolUse", "Edit|Write|MultiEdit", "Edit|Write|MultiEdit", HOOKS[10])]
+          ("UserPromptSubmit", None, None, D + "user-prompt"),
+          # coach mode and, after a compaction, the pitfalls; its rules stay silent because CLAUDE.md already has them
+          ("SessionStart", "startup|clear|compact", "startup|clear|compact", D + "session-start"),
+          ("PostToolUse", "Edit|Write|MultiEdit", "Edit|Write|MultiEdit", HOOKS[10]),
+          # edit guard (silent unless a lock or scope is set) and beginner autopilot (denies an unplanned risky edit once)
+          ("PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", "Edit|Write|MultiEdit|NotebookEdit", D + "pre-edit")]
 STOP = ("Stop", None, None, HOOKS[4])
 # --agents: task-sized team and skills, copied from templates/basic/.claude (paths relative to ~/.claude)
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
@@ -50,7 +57,8 @@ TEAM = (["agents/%s.md" % n for n in ("chief-orchestrator", "scout", "architect"
         + ["skills/start/scan.py"])
 # --modes: work-mode switches with undo
 MODES = (["skills/%s/SKILL.md" % n for n in ("coding", "document", "research", "data", "mode-undo", "mode-reset")]
-         + ["skills/mode-undo/mode_backup.py", "skills/mode-undo/SWITCH.md", "skills/coding/code_map.py",
+         + ["skills/mode-undo/mode_backup.py", "skills/mode-undo/SWITCH.md", "skills/mode-undo/catalog.json",
+            "skills/mode-undo/catalog_render.py", "skills/coding/code_map.py",
             "skills/document/doc_lint.py", "skills/research/research_ledger.py", "skills/data/data_profile.py"])
 RETIRED = ["agents/searcher.md", "skills/team/SKILL.md"]  # replaced by scout and orchestrate
 
@@ -66,22 +74,27 @@ def installed_path(root, key):
 WINDOWS = os.name == "nt"
 
 
-def commands(root, stop_gate=False):
-    """[(event, matcher, hook handler)] for this operating system."""
-    events = EVENTS + [STOP] * stop_gate
+def handler_for(root, spec):
+    """The settings handler for "playbook_x.py" or "playbook_dispatch.py:<event>" on this operating system."""
+    name, _, extra = spec.partition(":")
     if not WINDOWS:
         default = Path("~/.claude").expanduser().resolve()
         folder = "$HOME/.claude" if root == default else str(root)
-
-        def line(name):
-            return 'python3 "%s/hooks/%s"' % (folder, name)
-
-        return [
-            (event, matcher, {"type": "command", "command": line(name)}) for event, matcher, _, name in events]
+        return {"type": "command", "command": 'python3 "%s/hooks/%s"%s' % (folder, name, " " + extra if extra else "")}
     # Windows: hooks are spawned directly (exec form), so no shell or "python3" name is needed.
-    python = Path(sys.executable).as_posix()
-    return [(event, matcher, {"type": "command", "command": python, "args": [(root / "hooks" / name).as_posix()]})
-            for event, _, matcher, name in events]
+    return {"type": "command", "command": Path(sys.executable).as_posix(),
+            "args": [(root / "hooks" / name).as_posix()] + ([extra] if extra else [])}
+
+
+def commands(root, stop_gate=False):
+    """[(event, matcher, hook handler)] for this operating system."""
+    events = EVENTS + [STOP] * stop_gate
+    return [(event, matcher if not WINDOWS else win, handler_for(root, name)) for event, matcher, win, name in events]
+
+
+def legacy_handlers(root):
+    """Handlers of the individual hooks the dispatcher replaced (older installs registered them one by one)."""
+    return [handler_for(root, name) for names in DISPATCH.values() for name in names]
 
 
 def profile(lean):
@@ -119,6 +132,45 @@ def parent(settings, path):
     return node
 
 
+def script_key(handler):
+    """Which of our hooks a handler runs ("playbook_x.py", or "playbook_dispatch.py:<event>"), whatever its interpreter."""
+    if not isinstance(handler, dict):
+        return None
+    args = handler.get("args")
+    text = " ".join(map(str, [handler.get("command", "")] + (args if isinstance(args, list) else [])))
+    match = re.search(r'(playbook_\w+\.py)"?(?:\s+([\w-]+))?', text)
+    if not match or match.group(1) not in HOOKS:
+        return None
+    return match.group(1) + (":" + match.group(2) if match.group(1) == HOOKS[15] and match.group(2) else "")
+
+
+def executable(handler):
+    command = str(handler.get("command", ""))
+    if "args" in handler:  # exec form: the command is the executable itself
+        return command
+    match = re.match(r'\s*(?:"([^"]*)"|(\S+))', command)
+    return (match.group(1) or match.group(2) or "") if match else ""
+
+
+def hook_problems(settings):
+    """Our handlers that run twice or whose interpreter cannot be found."""
+    problems, seen = [], {}
+    for event, groups in (settings.get("hooks") or {}).items():
+        for group in groups if isinstance(groups, list) else []:
+            inner = group.get("hooks") if isinstance(group, dict) else None
+            for h in inner if isinstance(inner, list) else []:
+                key = script_key(h)
+                if key:
+                    seen.setdefault((event, key), []).append(h)
+    for (event, key), found in seen.items():
+        if len(found) > 1:
+            problems.append("%s hook %s is registered %d times, so it runs more than once" % (event, key, len(found)))
+        exe = executable(found[0])
+        if "=" not in exe and not shutil.which(os.path.expanduser(exe)):
+            problems.append("%s hook %s: interpreter %s was not found" % (event, key, exe))
+    return problems
+
+
 def has_hook(settings, handler):
     return any(h == handler
                for groups in settings.get("hooks", {}).values() if isinstance(groups, list)
@@ -145,8 +197,38 @@ def merge(settings, lean, root, record, stop_gate=False):
                 target.append(item)
                 record["items"].append([list(path), item])
                 changes.append("add %s: %s" % (".".join(path), item))
+    old = [h for h in legacy_handlers(root) if h in record["hooks"]]
+    for event, groups in list(settings.get("hooks", {}).items()):
+        if old and isinstance(groups, list):
+            for group in groups:
+                if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                    gone = [h for h in group["hooks"] if h in old]
+                    group["hooks"] = [h for h in group["hooks"] if h not in old]
+                    for h in gone:
+                        if h in record["hooks"]:
+                            record["hooks"].remove(h)
+                        changes.append("replace %s hook with the dispatcher: %s" % (
+                            event, " ".join([h["command"], *h.get("args", [])])))
+            settings["hooks"][event] = [g for g in groups if not isinstance(g, dict) or g.get("hooks")]
+            if not settings["hooks"][event]:
+                del settings["hooks"][event]
     for event, matcher, handler in hooks:
-        if not has_hook(settings, handler):
+        key = script_key(handler)
+        groups = [g for g in settings.get("hooks", {}).get(event, []) if isinstance(g, dict) and isinstance(g.get("hooks"), list)]
+        found = [(g, h) for g in groups for h in g["hooks"] if script_key(h) == key]
+        if found and (len(found) > 1 or found[0][1] != handler):  # another interpreter or a duplicate: fix in place
+            first_group, first = found[0]
+            first_group["hooks"] = [handler if h is first else h for h in first_group["hooks"]]
+            extra = [h for _, h in found[1:]]
+            for g in groups:
+                g["hooks"] = [h for h in g["hooks"] if not any(h is e for e in extra)]
+            for h in [first] + extra:
+                if h in record["hooks"]:
+                    record["hooks"].remove(h)
+            record["hooks"].append(handler)
+            settings["hooks"][event] = [g for g in settings["hooks"][event] if not isinstance(g, dict) or g.get("hooks")]
+            changes.append("update %s hook %s: %s" % (event, key, " ".join([handler["command"], *handler.get("args", [])])))
+        elif not found:
             group = {"matcher": matcher, "hooks": [handler]} if matcher else {"hooks": [handler]}
             settings.setdefault("hooks", {}).setdefault(event, []).append(group)
             record["hooks"].append(handler)
@@ -199,10 +281,39 @@ def write(path, text):
     path = Path(os.path.realpath(path))  # write through a symlink instead of replacing it
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
-    temp.write_bytes(text.encode("utf-8"))  # keep line endings as given
-    if path.exists():
-        shutil.copymode(path, temp)
-    os.replace(temp, path)
+    if temp.exists():  # left over from an earlier failed run
+        os.chmod(temp, stat.S_IWRITE | stat.S_IREAD)
+        temp.unlink()
+    try:
+        temp.write_bytes(text.encode("utf-8"))  # keep line endings as given
+        if path.exists() and path.stat().st_mode & stat.S_IWUSR:  # never copy a read-only mode onto the new file
+            shutil.copymode(path, temp)
+        os.replace(temp, path)
+    except BaseException:
+        if temp.exists():
+            temp.unlink()
+        raise
+
+
+def need_writable(*paths):
+    for path in paths:
+        real = Path(os.path.realpath(path))
+        if real.exists() and not os.access(real, os.W_OK):
+            raise SystemExit("%s is read-only; nothing was changed. Make it writable and run again." % path)
+
+
+def read_md(path):
+    if not path.exists():
+        return ""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit("%s is not UTF-8; nothing changed." % path)
+
+
+def has_block(md):
+    """Our rules block: BEGIN on its own line, then END on its own line. Prose quoting the markers does not count."""
+    return re.search(r"^%s[ \t]*\r?$.*?^%s[ \t]*\r?$" % (re.escape(BEGIN), re.escape(END)), md, re.M | re.S) is not None
 
 
 def remove(path, empty):
@@ -267,6 +378,7 @@ def check(root, settings, record, md):
                 problems.append("%s is missing" % key)
             elif digest(target) != digest(TEAM_SOURCE / key):
                 problems.append("%s differs from the repo" % key)
+    problems += hook_problems(settings)
     for handler in record["hooks"]:
         if isinstance(handler, dict) and not has_hook(settings, handler):
             problems.append("hook no longer in settings.json: %s" % handler["command"])
@@ -297,7 +409,7 @@ def main(argv=None):
     ap.add_argument("--agents", action="store_true",
                     help="also install the orchestrator team (agents) and the /orchestrate, /start, /safe-ask, /handoff, /fix, /check, /idea skills")
     ap.add_argument("--modes", action="store_true", help="also install the work-mode skills (/coding ... /mode-reset)")
-    ap.add_argument("--lang", choices=["en", "ko"], default="en")
+    ap.add_argument("--lang", choices=["en", "ko"], default=None)
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
 
@@ -305,7 +417,7 @@ def main(argv=None):
     settings_path, md_path, manifest_path = root / "settings.json", root / "CLAUDE.md", root / MANIFEST
     settings = load_json(settings_path, {})
     record = load_json(manifest_path, {"values": [], "items": [], "hooks": [], "files": {}, "md": None})
-    md = md_path.read_bytes().decode("utf-8") if md_path.exists() else ""
+    md = read_md(md_path)
 
     if args.check:
         problems = check(root, settings, record, md) if manifest_path.exists() else ["not installed"]
@@ -318,6 +430,7 @@ def main(argv=None):
         if not manifest_path.exists():
             print("Nothing installed by this script in %s." % root)
             return 0
+        need_writable(settings_path, md_path)
         print("Backup: %s" % backup(root))
         unmerge(settings, record)
         if record.get("new_settings") and not settings:
@@ -344,9 +457,29 @@ def main(argv=None):
         print("Removed what the installer added. Values you changed afterwards were left alone.")
         return 0
 
+    adopted = []
     if not manifest_path.exists():
         record["new_settings"] = not settings_path.exists()
+        # manifest lost: take over what is byte-for-byte ours; anything else stays untouched
+        for name in HOOKS:
+            target = root / "hooks" / name
+            if target.is_file() and digest(target) == digest(SOURCE / "hooks" / name):
+                record["files"][name] = digest(target)
+                adopted.append(name)
+        for event, _, handler in commands(root, args.stop_gate):
+            if has_hook(settings, handler) and handler not in record["hooks"]:
+                record["hooks"].append(handler)
+                adopted.append(event)
+        flat = md.replace("\r\n", "\n")
+        for lang_ in ("en", "ko"):
+            old = "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % lang_)).read_text(encoding="utf-8"), END)
+            if old in flat and flat.count(old) == 1:
+                record["md"], record["md_sep"], record["new_md"] = old, "", False
+                adopted.append("rules")
+                break
     changes = merge(settings, args.lean, root, record, args.stop_gate)
+    if adopted:
+        changes.append("re-adopt %d existing installed items (install manifest was missing)" % len(adopted))
 
     copies = []
     files = [(name, SOURCE / "hooks" / name) for name in HOOKS]
@@ -366,15 +499,30 @@ def main(argv=None):
     retired = [name for name in RETIRED if name in record["files"]]
     changes += ["remove replaced %s" % name for name in retired]
 
-    block = "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % args.lang)).read_text(encoding="utf-8"), END)
+    lang = args.lang
+    if lang is None:  # keep the language of an installed block
+        lang = "ko" if re.search("[가-힣]", record.get("md") or "") else "en"
+    block = "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % lang)).read_text(encoding="utf-8"), END)
     new_md = md
-    if BEGIN not in md:
+    if has_block(md) and record.get("md") and record["md"] != block:
+        for newline in ("\n", "\r\n"):
+            old = record["md"].replace("\n", newline)
+            if md.count(old) == 1:  # exact recorded block: never hand-edited
+                new_md = md.replace(old, block.replace("\n", newline))
+                record["md"] = block
+                changes.append("update rules in CLAUDE.md (%s)" % lang)
+                break
+        else:
+            print("Note: your edited CLAUDE.md rules block was kept; the repo has newer rules (--check shows it).")
+    elif has_block(md) and not record.get("md"):
+        print("Note: CLAUDE.md rules block has no install record, so your copy was kept.")
+    if not has_block(md):
         sep = "" if not md or md.endswith(("\n\n", "\n\r\n")) else "\n" if md.endswith("\n") else "\n\n"
         newline = "\r\n" if "\r\n" in md else "\n"
         new_md = md + (sep + block).replace("\n", newline)
         record["md_sep"], record["new_md"] = sep, not md_path.exists()
         record["md"] = block
-        changes.append("append rules to CLAUDE.md (%s)" % args.lang)
+        changes.append("append rules to CLAUDE.md (%s)" % lang)
 
     print("Target: %s" % root)
     for change in changes or ["nothing to change"]:
@@ -385,6 +533,7 @@ def main(argv=None):
     if all(c.startswith("keep ") for c in changes):
         return 0
 
+    need_writable(settings_path, manifest_path, *([md_path] if new_md != md else []))
     root.mkdir(parents=True, exist_ok=True)
     print("Backup: %s" % backup(root))
     for source, target in copies:
@@ -402,10 +551,10 @@ def main(argv=None):
             if name.startswith("skills/") and not any(path.parent.iterdir()):
                 path.parent.rmdir()
         del record["files"][name]
-    write(manifest_path, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     write(settings_path, json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     if new_md != md:
         write(md_path, new_md)
+    write(manifest_path, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
     print("Installed. Start a new session to use it.")
     return 0
 

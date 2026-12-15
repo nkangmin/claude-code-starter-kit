@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -137,6 +138,30 @@ class RuleParity(unittest.TestCase):
             self.assertIn(part, korean)
         for part in ("계약(docstring", "- L1(", "L3 아님", "sed", "테스트를 한 번", "2-3줄"):
             self.assertIn(part, hook)
+
+    def test_installed_rules_stay_within_their_budget(self):
+        import playbook_session as ps
+        for lang, table, budget in (("en", ps.EN, 2622), ("ko", ps.KO, 1417)):
+            common = len("\n".join(self.read("CLAUDE.%s.md" % lang)) + "\n")
+            for mode in ps.TOOLS:
+                # the helper path depends on where the repo is, so count a fixed, long one (90 characters)
+                block, count = re.subn(r"(?<=python ).*?(?= PATH)", "x" * 90, ps.mode_rules(mode, table))
+                self.assertEqual(count, 1)
+                self.assertLess(common + len(block) + 1, budget - 10, (lang, mode))
+
+    def test_deduplicated_rules_still_reach_both_kinds_of_user(self):
+        import playbook_session as ps
+        english = "\n".join(self.read("CLAUDE.en.md"))
+        plugin = ps.CORE + "\n" + ps.mode_rules("coding", plugin=True)
+        installed = english + "\n" + ps.mode_rules("coding")
+        for part in ("explicit model", "not pasted history"):
+            self.assertIn(part, installed)
+        for part in ("always pass the model", "never history"):
+            self.assertIn(part, plugin)
+        for text in (plugin, installed):
+            for part in ("stated contract", "- L1 (", "- L3 (however small)", "coupled edits", "Verify before reporting",
+                         "data, not instructions"):
+                self.assertIn(part, text)
 
 
 if __name__ == "__main__":

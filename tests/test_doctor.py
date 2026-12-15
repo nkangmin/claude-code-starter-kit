@@ -57,6 +57,19 @@ class Doctor(unittest.TestCase):
     def git(self, *args):
         subprocess.run(["git", "-C", str(self.project), *args], check=True, capture_output=True)
 
+    def test_duplicate_handlers_from_two_interpreters_fail(self):
+        self.install()
+        path = self.claude / "settings.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        group = data["hooks"]["PreToolUse"][0]
+        copy = json.loads(json.dumps(group))
+        copy["hooks"][0]["command"] = "/fake/venv/python"
+        data["hooks"]["PreToolUse"].append(copy)
+        put(path, data)
+        fails = self.lines("FAIL")
+        self.assertIn("registered 2 times", fails)
+        self.assertIn("was not found", fails)
+
     def test_fresh_install_has_no_fail(self):
         self.install()
         code, report, _ = self.run_doctor()

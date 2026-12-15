@@ -66,6 +66,32 @@ def hook_names(handler):
     return [name for name in install.HOOKS if name in text]
 
 
+def dispatch_event(handler):
+    """The event argument of a playbook_dispatch.py handler, else None."""
+    args = handler.get("args")
+    words = " ".join(map(str, [handler.get("command", "")] + (args if isinstance(args, list) else []))).split()
+    for i, word in enumerate(words):
+        if word.strip('"').endswith("playbook_dispatch.py") and i + 1 < len(words):
+            return words[i + 1].strip('"')
+    return None
+
+
+def needed(names):
+    """names and every hook module they import, so a missing library counts like a missing hook."""
+    found, queue = set(), list(names)
+    while queue:
+        name = queue.pop()
+        source = install.SOURCE / "hooks" / name
+        if name in found:
+            continue
+        found.add(name)
+        if source.is_file():
+            text = source.read_text(encoding="utf-8")
+            queue += [m + ".py" for m in re.findall(r"^\s*(?:from|import) (playbook_\w+)", text, re.M)]
+            queue += [m + ".py" for m in re.findall(r'"(playbook_\w+)"', text)]  # the dispatcher imports by name
+    return found
+
+
 def check_hooks(report, root, settings, layers):
     record = read_json(report, root / install.MANIFEST) or {}
     ours = [h for h in handlers(settings) if hook_names(h)]
@@ -80,22 +106,26 @@ def check_hooks(report, root, settings, layers):
         report.add("WARN", "no workbench hooks are enabled", "run python install.py --apply or enable the plugin")
     else:
         report.add("PASS", "workbench hooks come from one source (%s)" % ("plugin" if plugin else "install.py"))
+    covered = {n for h in ours for ev in [dispatch_event(h)] if ev for n in install.DISPATCH.get(ev, [])}
+    for handler in ours:
+        twice = [n for n in hook_names(handler) if n in covered]
+        if twice:
+            report.add("WARN", "%s is registered on its own and by playbook_dispatch.py, so it runs twice" % ", ".join(twice),
+                       "run python install.py --apply to replace the old entries with the dispatcher")
     if any(layer.get("disableAllHooks") is True for layer in layers):
         report.add("FAIL", "disableAllHooks is true, so no safety hook runs", "remove disableAllHooks from settings")
     if not (ours or record):
         return
     before = len(report)
     for handler in ours:
-        command = str(handler.get("command", ""))
-        if "args" in handler:  # exec form: the command is the executable itself
-            executable = command
-        else:
-            match = re.match(r'\s*(?:"([^"]*)"|(\S+))', command)
-            executable = (match.group(1) or match.group(2) or "") if match else ""
+        executable = install.executable(handler)
         if "=" not in executable and not shutil.which(os.path.expanduser(executable)):
             report.add("FAIL", "%s: executable %s was not found" % (", ".join(hook_names(handler)), show(executable)),
                        "run python install.py --uninstall, then --apply with a working Python")
-    used = {name for h in ours for name in hook_names(h)}
+    for problem in install.hook_problems(settings):
+        if "registered" in problem:
+            report.add("FAIL", problem, "run python install.py --apply (replaces the entries in place)")
+    used = needed(name for h in ours for name in hook_names(h))
     for name in install.HOOKS:
         target, source = root / "hooks" / name, install.SOURCE / "hooks" / name
         if not target.is_file():
