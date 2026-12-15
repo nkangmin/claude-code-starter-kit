@@ -11,6 +11,13 @@
   clear-cache            remove the research cache (only when the user asks)
   set-mode TEXT | clear-mode
   cache-get KEY | cache-put KEY   research results, kept for 7 days (items as JSON on stdin or --file)
+One-call batch commands (a plan is JSON; plugin calls always use --scope user and never uninstall):
+  plan-mode MODE [--lang ko|en] [--project-dir D] [--file EXTRA] [--out FILE | --save-plan]   scan local skills, agents and plugins -> one plan
+  apply-plan [--plan FILE|stdin] [--dry-run]    push the backup, move everything, toggle plugins, verify, set the mode
+  undo-plan [--dry-run]                         the full reverse of the current backup, then pop it
+  reset-exec [--include-orphans] [--clear-cache] [--dry-run]   back to the baseline (the backup is kept for /mode-undo)
+  render-cards [--plan FILE|stdin | --from-plan MODE] [--lang L] [--html [OUT]] [--open]   cards via catalog_render.py
+Env PLAYBOOK_CLAUDE_BIN overrides the claude executable (a path or a JSON argv list).
 
 Files under --claude-dir (default ~/.claude): mode, mode-backup.json, mode-backup.history/, skills-off/,
 agents-off/, mode-research-cache.json. Nothing is deleted or overwritten in the backup chain or the item folders.
@@ -21,7 +28,10 @@ import argparse
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -209,7 +219,10 @@ def skills(store, args):
 
 
 def push(store, args):
-    data = payload(args)
+    return push_core(store, payload(args), args.mode)
+
+
+def push_core(store, data, mode):
     if not isinstance(data, dict):
         raise Bad("expected one backup object")
     data.setdefault("version", 1)
@@ -218,7 +231,7 @@ def push(store, args):
     for name in KEYS:
         data.setdefault(name, [])
     check(data)
-    rejected, moves = [], []
+    rejected, moves, unchanged = [], [], []
     for name in ("plugins", "connectors"):  # entries that change nothing are not recorded
         data[name] = [e for e in data[name] if bool(e.get("enabledBefore")) != bool(e.get("enabledAfter"))]
     for entry in data["skillMoves"]:
@@ -226,6 +239,9 @@ def push(store, args):
             source, target = store.pair(entry)
             store.keep_on(target)
             if not os.path.lexists(source):
+                if os.path.lexists(target):
+                    unchanged.append(entry.get("name"))
+                    continue
                 raise Bad("nothing to move at %s" % source)
             store.movable(source)
             if os.path.lexists(target):
@@ -237,9 +253,9 @@ def push(store, args):
     data["skillMoves"] = moves
     empty = not (data["plugins"] or data["connectors"] or moves)
     before = data["modeBefore"]
-    same = (before or "").split("\n")[0] == args.mode if args.mode else before is None
+    same = (before or "").split("\n")[0] == mode if mode else before is None
     if empty and same:
-        return {"written": False, "rejected": rejected}, 0
+        return {"written": False, "rejected": rejected, "unchanged": unchanged}, 0
     new = store.root / "mode-backup.new.json"
     store.write(new, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     if not store.dry:
@@ -254,7 +270,7 @@ def push(store, args):
                 store.move(slot, store.current)
             raise
         store.read(store.current)
-    return {"written": not store.dry, "backup": data, "rejected": rejected}, 0
+    return {"written": not store.dry, "backup": data, "rejected": rejected, "unchanged": unchanged}, 0
 
 
 def run_moves(store, reverse):
@@ -430,6 +446,570 @@ def clear_cache(store, args):
     return {"cleared": found and not store.dry, "found": found}, 0
 
 
+# -- one-call batch engine
+MODES = ("coding", "document", "research", "data")
+PRESETS = {
+    "coding": "code coding test testing debug lint git build compile refactor typescript python javascript rust golang java "
+              "language-server lsp implement architect api 코딩 코드 테스트 디버그 빌드 리팩토링",
+    "document": "document docx word pdf powerpoint pptx slide slides spreadsheet xlsx excel office presentation report letter "
+                "문서 보고서 제안서 슬라이드 번역",
+    "research": "research literature citation citations paper papers survey fact-check scholar academic "
+                "리서치 조사 논문 팩트체크",
+    "data": "data dataset csv sql pandas analysis analytics chart plot notebook statistic statistics visualization database "
+            "hugging dashboard 데이터 분석 차트 엑셀 통계",
+}
+# per-mode agent policy: which agents are on; the other mode-bound agents are parked in agents-off/
+AGENT_POLICY = {
+    "coding": {"on": ("implementer", "debugger", "architect"), "off": ()},
+    "data": {"on": ("implementer", "debugger"), "off": ("architect",)},
+    "document": {"on": ("implementer",), "off": ("debugger", "architect")},
+    "research": {"on": (), "off": ("implementer", "debugger", "architect")},
+}
+GENERAL = "git handoff memory planning plan review commit search helper"
+PLUGIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}(@[A-Za-z0-9][A-Za-z0-9._-]{0,80})?")
+OFFICIAL_MARKETPLACES = ("claude-plugins-official", "anthropic-agent-skills", "claude-code-plugins")
+REASONS_KO = {
+    "protected": "보호된 항목이라 그대로 둡니다",
+    "general helper": "어디서나 쓰는 도우미라 그대로 둡니다",
+    "this project mentions it": "이 프로젝트에서 쓰는 항목이라 그대로 둡니다",
+    "serves other modes only": "다른 모드에서만 쓰여서 끕니다",
+    "unclear, kept": "용도가 불분명해서 그대로 둡니다",
+    "agent policy": "이 모드의 에이전트 설정에 따릅니다",
+    "stays off": "지금은 필요 없어서 꺼 둡니다",
+    "official listing": "공식 목록에 있는 플러그인입니다",
+    "not install-ready (unofficial or no claude CLI)": "공식 플러그인이 아니거나 claude CLI가 없어 설치하지 않습니다",
+}
+
+
+def official_id(pid):
+    return isinstance(pid, str) and "@" in pid and pid.rsplit("@", 1)[1] in OFFICIAL_MARKETPLACES
+
+
+def reason_text(reason, lang):
+    if lang != "ko":
+        return reason
+    if reason in REASONS_KO:
+        return REASONS_KO[reason]
+    if reason.startswith("serves "):
+        return "%s 모드에 맞는 항목입니다" % reason[7:]
+    return reason
+TEXT = {
+    "ko": {"scope": "이 플러그인은 사용자 범위가 아니라 자동으로 바꾸지 않습니다. /plugin 메뉴에서 직접 켜거나 끄세요.",
+           "auth": "직접 로그인이 필요합니다. 설정(/mcp 또는 claude.ai 설정)에서 '%s' 항목을 눌러 로그인하세요.",
+           "web": "claude.ai 웹 설정에서만 바꿀 수 있습니다. '%s' 항목을 직접 켜거나 끄세요.",
+           "connector": "커넥터 '%s'는 claude.ai 설정 또는 /mcp 메뉴에서 직접 되돌리세요.",
+           "install": "공식 마켓플레이스 플러그인이 아니라 자동 설치하지 않습니다. 직접 확인한 뒤 /plugin 메뉴에서 설치하세요."},
+    "en": {"scope": "This plugin is not user scope, so it is left alone. Turn it on or off yourself in the /plugin menu.",
+           "auth": "A login is needed. Open settings (/mcp or claude.ai settings) and click '%s' to sign in.",
+           "web": "Only claude.ai web settings can change this. Switch '%s' on or off there yourself.",
+           "connector": "Connector '%s' must be switched back in claude.ai settings or the /mcp menu.",
+           "install": "Not from an official marketplace, so it is not installed automatically. Review it and install it yourself in the /plugin menu."},
+}
+
+
+def words(text):
+    return {w for w in re.findall(r"[a-z0-9][a-z0-9-]*", text.casefold()) if len(w) > 1}
+
+
+def hits(text, keys):
+    found = 0
+    low = text.casefold()
+    for key in keys.split():
+        if re.search(r"(?<![가-힣a-z0-9])" + re.escape(key) + r"(?:e?s)?(?![a-z0-9])", low):
+            found += 1
+    return found
+
+
+def project_text(directory):
+    chunks = []
+    for name in ("CLAUDE.md", "package.json", "pyproject.toml"):
+        try:
+            chunks.append((Path(directory) / name).read_text(encoding="utf-8", errors="ignore")[:20000])
+        except OSError:
+            pass
+    return "\n".join(chunks).casefold()
+
+
+def referenced(name, text):
+    name = name.casefold().removesuffix(".md")
+    return len(name) >= 3 and bool(re.search(r"(?<![a-z0-9-])" + re.escape(name) + r"(?![a-z0-9-])", text))
+
+
+def which_claude():
+    """PATH lookup that never returns a binary from the current folder (Windows searches it first)."""
+    here = os.path.normcase(os.path.abspath(os.getcwd()))
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or os.path.normcase(os.path.abspath(entry)) == here:
+            continue
+        found = shutil.which("claude", path=entry)
+        if found and os.path.normcase(os.path.dirname(os.path.abspath(found))) != here:
+            return found
+    return None
+
+
+def claude_argv():
+    env = os.environ.get("PLAYBOOK_CLAUDE_BIN")
+    if env:
+        if env.lstrip().startswith("["):
+            try:
+                value = json.loads(env)
+                if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+                    return value
+            except ValueError:
+                pass
+            return None
+        return [env]
+    found = which_claude()
+    return [found] if found else None
+
+
+def run_claude(prefix, args, timeout=60):
+    try:
+        done = subprocess.run(prefix + args, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, str(error)
+    return done.returncode, done.stdout.decode("utf-8", "replace")
+
+
+def manifest_description(path):
+    """The description in <installPath>/.claude-plugin/plugin.json (the list output has none); "" if unreadable."""
+    try:
+        with open(os.path.join(str(path), ".claude-plugin", "plugin.json"), encoding="utf-8-sig") as f:
+            return str(json.load(f).get("description") or "")
+    except (OSError, ValueError, AttributeError, TypeError):
+        return ""
+
+
+def plugin_state(prefix):
+    """-> ({id: {scope, enabled, description}}, None) or (None, why)."""
+    if not prefix:
+        return None, "claude CLI not found"
+    code, out = run_claude(prefix, ["plugin", "list", "--json"], 30)
+    if code != 0:
+        return None, "claude plugin list failed"
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return None, "claude plugin list gave no JSON"
+    if isinstance(data, dict):
+        data = data.get("plugins") or data.get("installed") or []
+    state = {}
+    for item in data if isinstance(data, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("id") or item.get("name"), str):
+            state[item.get("id") or item.get("name")] = {
+                "scope": item.get("scope") or "user", "enabled": bool(item.get("enabled", True)),
+                "description": (str(item.get("description") or "") or manifest_description(item.get("installPath")))[:200]}
+    return state, None
+
+
+def plugin_call(prefix, action, pid):
+    code, out = run_claude(prefix, ["plugin", action, pid, "--scope", "user", "--json"])
+    if code != 0:
+        return False
+    try:
+        return json.loads(out).get("outcome") == "ok"
+    except (ValueError, AttributeError):
+        return bool(re.search(r'"outcome"\s*:\s*"ok"', out))
+
+
+def resolve_ops(wanted, dry, lang="en"):
+    """wanted = [(action, id)] with action enable|disable|install -> what really has to run."""
+    out = {"ops": [], "unchanged": [], "manual_only": [], "failed": [], "prefix": None}
+    valid = []
+    for action, pid in wanted:
+        if action not in ("enable", "disable", "install") or not isinstance(pid, str) or not PLUGIN_ID.fullmatch(pid):
+            out["failed"].append({"id": str(pid)[:80], "reason": "invalid plugin id or action"})
+        elif action == "install" and not official_id(pid):
+            out["manual_only"].append({"kind": "plugin", "id": pid, "name": pid, "instruction": TEXT[lang]["install"]})
+        else:
+            valid.append((action, pid))
+    if dry:
+        out["ops"] = [{"action": a, "id": i, "enabledBefore": a != "install" and a == "disable"} for a, i in valid]
+        return out
+    if not valid:
+        return out
+    prefix = claude_argv()
+    state, why = plugin_state(prefix)
+    if state is None:
+        out["failed"] += [{"id": i, "reason": why} for _, i in valid]
+        return out
+    out["prefix"] = prefix
+    for action, pid in valid:
+        have = state.get(pid)
+        if have is None:
+            if action == "install":
+                out["ops"].append({"action": action, "id": pid, "enabledBefore": False})
+            else:
+                out["unchanged"].append({"id": pid, "reason": "not installed"})
+        elif have["scope"] != "user":
+            out["manual_only"].append({"kind": "plugin", "id": pid, "name": pid, "instruction": TEXT[lang]["scope"]})
+        elif action == "install" or have["enabled"] == (action == "enable"):
+            out["unchanged"].append({"id": pid, "reason": "already so"})
+        else:
+            out["ops"].append({"action": action, "id": pid, "enabledBefore": have["enabled"]})
+    return out
+
+
+def run_ops(resolved, done=None):
+    done, failed = ([] if done is None else done), []
+    prefix = resolved["prefix"]
+    for op in resolved["ops"]:
+        if plugin_call(prefix, op["action"], op["id"]) or plugin_call(prefix, op["action"], op["id"]):
+            done.append(op)
+        else:
+            failed.append({"id": op["id"], "reason": "%s failed twice" % op["action"]})
+    if done:
+        state, _ = plugin_state(prefix)
+        for op in list(done):
+            have = (state or {}).get(op["id"])
+            if state is None or have is None or have["enabled"] != (op["action"] != "disable"):
+                done.remove(op)
+                failed.append({"id": op["id"], "reason": "state not changed after %s" % op["action"]})
+    return done, failed
+
+
+def item_name(kind, ident):
+    return ident + ".md" if kind == "agent" else ident
+
+
+def file_description(file, head):
+    try:
+        import catalog_render
+        text = catalog_render._file_description(str(file))
+    except Exception:
+        text = ""
+    return text or " ".join(head.split())
+
+
+def scan_local(store):
+    items = []
+    for kind, (on, off) in (("skill", FOLDERS[0]), ("agent", FOLDERS[1])):
+        for folder in (on, off):
+            base = store.root / folder
+            for path in sorted(base.iterdir()) if base.is_dir() else []:
+                if path.name.startswith("."):
+                    continue
+                if kind == "skill":
+                    if not path.is_dir():
+                        continue
+                    ident, file = path.name, path / "SKILL.md"
+                else:
+                    if not path.name.casefold().endswith(".md") or not path.is_file():
+                        continue
+                    ident, file = path.name[:-3], path
+                try:
+                    head = file.read_text(encoding="utf-8", errors="ignore")[:4000]
+                except OSError:
+                    head = ""
+                desc = file_description(file, head)[:200].strip("\"' ")
+                protected = (store.is_protected(ident) if kind == "skill" else ident.casefold() in PROTECTED_AGENTS)
+                items.append({"kind": kind, "id": ident, "on": folder == on, "description": desc, "protected": protected})
+    return items
+
+
+def judge(mode, ident, desc, on, protected, ref, enabled_kind="local", kind="skill"):
+    """-> (decision enable|disable|keep, reason)."""
+    if protected:
+        return "keep", "protected"
+    if kind == "agent":
+        policy = AGENT_POLICY[mode]
+        if ident in policy["on"] or ident in policy["off"]:
+            if ident in policy["on"]:
+                return ("keep", "agent policy") if on else ("enable", "agent policy")
+            return ("disable", "agent policy") if on else ("keep", "agent policy")
+    text = ident + " " + desc
+    own = hits(text, PRESETS[mode])
+    other = max(hits(text, PRESETS[m]) for m in MODES if m != mode)
+    if hits(text, GENERAL) and not own:
+        return "keep", "general helper"
+    if on:
+        if ref:
+            return "keep", "this project mentions it"
+        if own:
+            return "keep", "serves %s" % mode
+        if other:
+            return "disable", "serves other modes only"
+        return "keep", "unclear, kept"
+    if own or ref:
+        return "enable", "serves %s" % mode if own else "this project mentions it"
+    return "keep", "stays off"
+
+
+def plan_core(store, mode, lang, project_dir, extra):
+    ptext = project_text(project_dir)
+    plan = {"mode": mode, "lang": lang, "modeBefore": store.mode(), "auto_enable": [], "auto_disable": [], "keep": [],
+            "manual_only": [], "plugins": "ok"}
+    bucket = {"enable": plan["auto_enable"], "disable": plan["auto_disable"], "keep": plan["keep"]}
+    for item in scan_local(store):
+        decision, reason = judge(mode, item["id"], item["description"], item["on"], item["protected"],
+                                 referenced(item["id"], ptext), kind=item["kind"])
+        entry = {"kind": item["kind"], "id": item["id"], "name": item["id"], "description": item["description"][:120],
+                 "reason": reason}
+        if decision != "keep":
+            entry["action"] = "move"
+        bucket[decision].append(entry)
+    prefix = claude_argv()
+    state, why = plugin_state(prefix)
+    if state is None:
+        plan["plugins"] = "skipped: %s" % why
+        state = {}
+    for pid, have in sorted(state.items()):
+        decision, reason = judge(mode, pid, have["description"], have["enabled"], False, referenced(pid.split("@")[0], ptext))
+        entry = {"kind": "plugin", "id": pid, "name": pid, "description": have["description"][:120], "reason": reason}
+        if decision != "keep" and have["scope"] != "user":
+            plan["manual_only"].append(dict(entry, instruction=TEXT[lang]["scope"]))
+        elif decision == "keep":
+            bucket["keep"].append(entry)
+        else:
+            bucket[decision].append(dict(entry, action=decision))
+    for extra_item in (extra.get("install") or []) if isinstance(extra, dict) else []:
+        pid = extra_item.get("id") if isinstance(extra_item, dict) else None
+        if not isinstance(pid, str) or not PLUGIN_ID.fullmatch(pid) or pid in state:
+            continue
+        entry = {"kind": "plugin", "id": pid, "name": pid, "description": str(extra_item.get("description") or "")[:120]}
+        if extra_item.get("official") and official_id(pid) and plan["plugins"] == "ok":
+            plan["auto_enable"].append(dict(entry, action="install", reason="official listing"))
+        else:
+            plan["keep"].append(dict(entry, reason="not install-ready (unofficial or no claude CLI)"))
+    for extra_item in (extra.get("manual") or []) if isinstance(extra, dict) else []:
+        if isinstance(extra_item, dict) and extra_item.get("name"):
+            text = TEXT[lang]["web" if extra_item.get("web") else "auth"] % extra_item["name"]
+            plan["manual_only"].append({"kind": "connector", "id": str(extra_item["name"]), "name": str(extra_item["name"]),
+                                        "instruction": str(extra_item.get("instruction") or text)[:200]})
+    return plan
+
+
+def lang_of(args):
+    return args.lang if args.lang in ("ko", "en") else "en"
+
+
+def plan_mode(store, args):
+    mode = args.value
+    if mode not in MODES:
+        raise Bad("MODE must be one of %s" % ", ".join(MODES))
+    extra = {}
+    if args.file:
+        extra = payload(args)
+    plan = plan_core(store, mode, lang_of(args), args.project_dir or os.getcwd(), extra)
+    if args.out or args.save_plan:
+        target = Path(os.path.expanduser(args.out)) if args.out else store.root / "playbook-state" / "mode-plan.json"
+        if os.path.islink(target):
+            raise Bad("refusing to write through a symlink: %s" % target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=str(target.parent))
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write((json.dumps(plan, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+            os.replace(temp, target)
+        except BaseException:
+            if os.path.exists(temp):
+                os.unlink(temp)
+            raise
+        plan["planFile"] = str(target)
+    return plan, 0
+
+
+def read_plan(args):
+    plan = payload(argparse.Namespace(file=args.plan))
+    if not isinstance(plan, dict):
+        raise Bad("a plan is one JSON object")
+    for key in ("auto_enable", "auto_disable"):
+        if not isinstance(plan.get(key, []), list):
+            raise Bad("%s is not an array" % key)
+    return plan
+
+
+def planned(plan):
+    moves, plugins, bad = [], [], []
+    for key, to_off in (("auto_enable", False), ("auto_disable", True)):
+        for entry in plan.get(key) or []:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+                bad.append({"id": "?", "reason": "malformed entry"})
+                continue
+            kind, ident = entry.get("kind"), entry["id"]
+            if kind in ("skill", "agent"):
+                moves.append((kind, ident, to_off))
+            elif kind == "plugin":
+                action = entry.get("action") or ("disable" if to_off else "enable")
+                if (to_off and action != "disable") or (not to_off and action not in ("enable", "install")):
+                    bad.append({"id": ident, "reason": "plugin action not allowed here: %s" % action})
+                else:
+                    plugins.append((action, ident))
+            else:
+                bad.append({"id": ident, "reason": "unknown kind"})
+    return moves, plugins, bad
+
+
+def move_entries(store, moves):
+    out = []
+    for kind, ident, to_off in moves:
+        on, off = FOLDERS[0 if kind == "skill" else 1]
+        name = item_name(kind, ident)
+        a, b = (on, off) if to_off else (off, on)
+        out.append({"name": name, "from": str(store.root / a / name), "to": str(store.root / b / name)})
+    return out
+
+
+def trim_backup_plugins(store, done):
+    ids = {o["id"] for o in done}
+    try:
+        data = store.read(store.current)
+        data["plugins"] = [e for e in data.get("plugins", []) if e.get("id") in ids]
+        store.write(store.current, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    except (Bad, OSError):
+        pass
+
+
+def apply_batch(store, backup_moves, plugin_resolved, mode, mode_text, mode_before, clear_cache=False, lang="en"):
+    """Shared by apply-plan and reset-exec: backup first (atomic), then moves, then plugins, then verify."""
+    data = {"modeBefore": mode_before, "plugins": [
+        {"id": o["id"], "enabledBefore": o["enabledBefore"], "enabledAfter": o["action"] != "disable"}
+        for o in plugin_resolved["ops"]], "connectors": [], "skillMoves": backup_moves}
+    pushed = push_core(store, data, mode)[0]
+    out = {"rejected": pushed["rejected"], "unchanged_moves": pushed.get("unchanged", []), "written": pushed["written"], "moved": [], "plugins": []}
+    conflicts = [{"name": r["name"], "reason": r["reason"]} for r in pushed["rejected"]]
+    failed = list(plugin_resolved["failed"])
+    out["conflicts"], out["failed"] = conflicts, failed
+    if store.dry:
+        out["wouldMove"] = [m["name"] for m in pushed["backup"]["skillMoves"]] if "backup" in pushed else []
+        out["wouldRun"] = [[o["action"], o["id"], "--scope", "user"] for o in plugin_resolved["ops"]]
+        return out
+    if not pushed["written"]:
+        return out
+    clear_mode(store, None)
+    moved = run_moves(store, False)[0]
+    out["moved"] = moved["moved"]
+    failed += [{"name": f["name"], "reason": f["reason"]} for f in moved["failed"]]
+    done = []
+    try:
+        done, bad = run_ops(plugin_resolved, done)
+    finally:  # keep only plugin changes that really happened (also when interrupted)
+        trim_backup_plugins(store, done)
+    out["plugins"] = [{"id": o["id"], "action": o["action"]} for o in done]
+    failed += bad
+    if mode_text:
+        store.write(store.mode_file, mode_text + "\n")
+        out["mode"] = mode_text
+    return out
+
+
+def apply_plan(store, args):
+    plan = read_plan(args)
+    mode = plan.get("mode") or args.value
+    if mode not in MODES:
+        raise Bad("plan mode must be one of %s" % ", ".join(MODES))
+    lang = lang_of(args) if args.lang else (plan.get("lang") if plan.get("lang") in ("ko", "en") else "en")
+    if "modeBefore" in plan and plan["modeBefore"] != store.mode():
+        raise Bad("the plan is stale: the mode changed since it was made. Run plan-mode again and apply the new plan.")
+    moves, plugins, bad = planned(plan)
+    resolved = resolve_ops(plugins, store.dry, lang)
+    resolved["failed"] += bad
+    store.promote()
+    out = apply_batch(store, move_entries(store, moves), resolved, mode, str(plan.get("mode_text") or mode), store.mode(),
+                      lang=lang)
+    out.update({"dryRun": store.dry, "unchanged": resolved["unchanged"],
+                "manual_only": resolved["manual_only"] + [m for m in plan.get("manual_only") or [] if isinstance(m, dict)]})
+    return out, 1 if out["failed"] else 0
+
+
+def undo_plan(store, args):
+    store.promote()
+    if not (store.current.exists() or (store.dry and store.numbered())):
+        return {"status": "already undone" if store.undone.exists() else "nothing to undo"}, 0
+    try:
+        backup = store.load_current()
+    except Bad as error:
+        return {"problem": str(error), "hint": "ask whether to run skip"}, 2
+    wanted = [("enable" if e.get("enabledBefore") else "disable", e["id"]) for e in backup["plugins"] if isinstance(e["id"], str)]
+    resolved = resolve_ops(wanted, store.dry, lang_of(args))
+    moved = run_moves(store, True)[0]
+    failed = list(resolved["failed"]) + [{"name": f["name"], "reason": f["reason"]} for f in moved["failed"]]
+    out = {"createdAt": backup.get("createdAt"), "older": len(store.numbered()), "moved": moved["moved"],
+           "unchanged": moved["unchanged"] + resolved["unchanged"], "plugins": [], "dryRun": store.dry,
+           "manual_only": resolved["manual_only"] + [
+               {"kind": "connector", "id": str(c["name"]), "name": str(c["name"]), "instruction": TEXT[lang_of(args)]["connector"] % c["name"]}
+               for c in backup["connectors"]]}
+    if store.dry:
+        out["wouldRun"] = [[o["action"], o["id"], "--scope", "user"] for o in resolved["ops"]]
+    else:
+        done, bad = run_ops(resolved)
+        out["plugins"] = [{"id": o["id"], "action": o["action"]} for o in done]
+        failed += bad
+        before = backup["modeBefore"]
+        if before:
+            set_mode(store, argparse.Namespace(value=before))
+        else:
+            clear_mode(store, None)
+    out["failed"] = failed
+    if not failed and not store.dry:
+        out["popped"] = pop(store, args)[0]["popped"]
+    return out, 1 if failed else 0
+
+
+def reset_exec(store, args):
+    plan = reset_plan(store, args)[0]
+    resolved = resolve_ops([("disable", e["id"]) for e in plan["plugins"]], store.dry, lang_of(args))
+    manual = resolved["manual_only"] + [
+        {"kind": "connector", "id": str(c["name"]), "name": str(c["name"]), "instruction": TEXT[lang_of(args)]["connector"] % c["name"]}
+        for c in plan["connectors"]]
+    if not (resolved["ops"] or resolved["failed"] or plan["skillMoves"] or plan["failed"] or store.mode() or args.clear_cache):
+        return {"baseline": True, "orphans": plan["orphans"], "conflicts": plan["conflicts"], "manual_only": manual}, 0
+    out = apply_batch(store, plan["skillMoves"], resolved, None, None, store.mode())
+    out["failed"] += [{"name": "reset-plan", "reason": f} for f in plan["failed"]]
+    if args.clear_cache and not store.dry and out["written"] is not None:
+        out["cacheCleared"] = clear_cache(store, args)[0]["cleared"]
+    out.update({"dryRun": store.dry, "orphans": plan["orphans"], "manual_only": manual, "unchanged": resolved["unchanged"]})
+    out["conflicts"] += plan["conflicts"]
+    return out, 1 if out["failed"] else 0
+
+
+def render_cards(store, args):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import catalog_render
+    except ImportError:
+        raise Bad("catalog_render.py is missing next to mode_backup.py")
+    lang = lang_of(args)
+    if args.from_plan:
+        if args.from_plan not in MODES:
+            raise Bad("MODE must be one of %s" % ", ".join(MODES))
+        plan = plan_core(store, args.from_plan, lang, args.project_dir or os.getcwd(), payload(args) if args.file else {})
+    else:
+        plan = read_plan(args)
+        if not args.lang and plan.get("lang") in ("ko", "en"):
+            lang = plan["lang"]
+    items = []
+    for key, status in (("auto_enable", "enable"), ("auto_disable", "disable"), ("keep", "keep"), ("manual_only", "manual")):
+        for entry in plan.get(key) or []:
+            if isinstance(entry, dict):
+                items.append({"id": str(entry.get("id")), "kind": str(entry.get("kind", "")), "name": str(entry.get("name") or entry.get("id")),
+                              "description": str(entry.get("description") or ""), "status": status,
+                              "note": str(entry.get("instruction") or reason_text(str(entry.get("reason") or ""), lang))})
+    out = {"count": len(items)}
+
+    def call(function, *rest):
+        try:
+            return function(items, *rest, lang=lang)
+        except TypeError:
+            return function(items, *rest)
+    try:
+        out["cards"] = call(catalog_render.render_cards)
+        if args.html is not None:
+            try:
+                target = Path(catalog_render.html_target(args.html, lang, create=not store.dry))
+            except ValueError as error:
+                raise Bad(str(error))
+            if not store.dry:
+                catalog_render.write_html(target, str(call(catalog_render.render_html)))
+            out["html"] = str(target)
+            if args.open and not store.dry:
+                import webbrowser
+                webbrowser.open(target.resolve().as_uri())
+    except (AttributeError, TypeError, ValueError) as error:
+        raise Bad("catalog_render API mismatch: %s" % error)
+    return out, 0
+
+
 def payload(args):
     try:
         text = Path(args.file).read_text(encoding="utf-8-sig") if args.file else sys.stdin.buffer.read().decode("utf-8-sig")
@@ -440,7 +1020,8 @@ def payload(args):
 
 COMMANDS = {"status": status, "skills": skills, "push": push, "apply-moves": apply_moves, "revert-moves": revert_moves,
             "pop": pop, "skip": skip, "reset-plan": reset_plan, "set-mode": set_mode, "clear-mode": clear_mode,
-            "cache-get": cache_get, "cache-put": cache_put, "clear-cache": clear_cache}
+            "plan-mode": plan_mode, "apply-plan": apply_plan, "undo-plan": undo_plan, "reset-exec": reset_exec,
+            "render-cards": render_cards, "cache-get": cache_get, "cache-put": cache_put, "clear-cache": clear_cache}
 
 
 def main(argv=None):
@@ -451,8 +1032,19 @@ def main(argv=None):
     ap.add_argument("--file", help="read JSON from this file instead of stdin")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--include-orphans", action="store_true", help="reset-plan: also move back unrecorded skills and agents")
+    ap.add_argument("--plan", help="apply-plan, render-cards: plan JSON file (default stdin)")
+    ap.add_argument("--from-plan", help="render-cards: build the plan for this MODE first")
+    ap.add_argument("--out", help="plan-mode: write the plan JSON to this file")
+    ap.add_argument("--save-plan", action="store_true", help="plan-mode: write to <claude dir>/playbook-state/mode-plan.json")
+    ap.add_argument("--lang", default=None)
+    ap.add_argument("--project-dir")
+    ap.add_argument("--html", nargs="?", const="", default=None)
+    ap.add_argument("--open", action="store_true")
+    ap.add_argument("--clear-cache", action="store_true")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
+    if args.command in ("plan-mode",) and args.value is None:
+        ap.error("plan-mode needs a MODE")
     if args.command in ("set-mode", "cache-get", "cache-put") and args.value is None:
         ap.error("%s needs a value" % args.command)
     try:

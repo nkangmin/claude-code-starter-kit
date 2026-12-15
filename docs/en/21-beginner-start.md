@@ -32,5 +32,10 @@ If no other command has the same name, `/start` is enough. It shows the project 
 ## Plain-language mode
 Running `/start` turns coach mode on: after each change Claude says in plain words what changed, how to check it and what to do next (uses a few more tokens). It stays on in new sessions until `/start off` (`/starter-kit:start off` with the plugin). The environment variable `PLAYBOOK_COACH=1` or `0` overrides the saved setting.
 
+## Say it in plain words
+With the plugin you do not need to know command names: a prompt such as "I want to build an app" or "this test fails" gets a one-line pointer to `/idea` or `/fix` (also `/check`, `/hf-models`, and the chief orchestrator for payment, login or migration work). Slash commands and normal prompts get nothing. Before a risky edit (auth, payment, migration, deploy) or a third code file in one turn, Claude is stopped once and asked to plan first; say yes or write a `PLAN.md` to continue ([22](22-orchestrator.md)). For a picture of the work modes, `python tools/catalog_view.py --html cards.html --lang en --open` writes a card page (no network). Installs and enabled plugins take effect in a new session; sign-ins (OAuth) and claude.ai web toggles are always yours to do.
+
+Catalog tip: `python tools/catalog_view.py --html --open` shows your real state (on/off skills and agents, active mode) as a page with filter chips and detail text; `python tools/catalog_view.py --demo` shows sample statuses and `python tools/catalog_view.py --mode coding` previews a switch. `plan-mode` writes a plan file only with `--out` or `--save-plan`, never into your project.
+
 ## Limits
 The guard and the confirmations reduce mistakes; they are not a security boundary ([4](04-permissions-sandbox.md), [11](11-hook-guard.md)).

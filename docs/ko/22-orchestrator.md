@@ -23,7 +23,7 @@
 | guide | haiku | low | 읽기 | 8 | 10줄 |
 
 - `opus`는 위험이 큰 작업(위 L3 영역이나 아키텍처 경계)의 `architect`, `reviewer`에만 쓴다.
-- 병렬 `implementer`마다 맡은 파일 표, 건드리면 안 되는 목록, 확인 명령을 준다. 얽힌 파일과 공유 인터페이스는 한 담당이 맡는다.
+- 병렬 `implementer`마다 맡은 파일 표, 건드리면 안 되는 목록, 확인 명령을 준다. 얽힌 파일과 공유 인터페이스는 한 담당이 맡는다. 이는 지시문이다. 편집 가드([13](13-install.md))의 범위는 세션 전체에 하나이며 `implementer`별이 아니다. 범위가 켜진 동안에는 `.claude/hooks/**`와 `.claude.json`도 잠근다.
 - 답은 `STATUS`, `OWNED_FILES`, `FACTS/DIFF_SUMMARY`, `TEST_RESULT`, `OPEN_RISKS/NEXT` 다섯 키로만 한다.
 - 하지 않는 것: 서브에이전트가 이미 요약한 파일을 고치지 않으면서 다시 읽기, 서브에이전트에 대화 기록 넘기기(목표, 경로, 줄 범위만), 겹치는 파일·lockfile·레지스트리에 병렬 에이전트 돌리기, 실패하는 테스트를 건너뛰거나 느슨하게 하거나 mock으로 없애기.
 - 얽힌 수정은 검색부터 테스트까지 한 에이전트가 맡는다. 찾은 경로와 줄 범위를 넘겨 같은 것을 다시 읽지 않는다.
@@ -32,6 +32,8 @@
 - 독립된 부분만 나눈다. `implementer`는 sqrt(병렬 비율 / 조율 비용) 정도이며 4개를 넘지 않는다.
 - 실패는 `debugger`가 실패 로그와 관련 코드만 보고 원인을 찾는다. 같은 부분이 두 번 실패하면 그 컨텍스트에서의 재시도를 멈추고(새 `debugger`에 오류 끝부분과 path:line만 넘긴다) 올린다(haiku → sonnet, sonnet → opus `architect`/`reviewer` 진단). 그래도 실패하면 멈추고 묻는다. 상향 이력과 남은 위험은 `PLAN.md`에, 계획이 없으면 `PROGRESS.md`에 적는다.
 - 서브에이전트는 사용자 승인을 기다릴 수 없어서, `chief-orchestrator`를 서브에이전트로 부르면 `NEEDS_APPROVAL`과 계획을 돌려준다.
+- 훅 두 개가 이를 뒷받침한다([13](13-install.md)). `playbook_orchestrate_guard.py`는 위험 경로(auth, login, payment, migration, schema, deploy, security 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, 대화 기록에 `PLAN.md`·사용자 승인·`chief-orchestrator`/`architect` 실행이 없으면 세션당 종류별로 한 번 거절한다. `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md`, 테스트는 제외하고 오류가 나면 수정을 허용한다. `playbook_router.py`는 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하며 슬래시 명령과 일반 요청에는 조용하다. `PLAYBOOK_DISABLED_HOOKS=orchestrate` 또는 `router`로 끈다.
+- 가드는 `PLAN.md`, 거절 뒤의 `chief-orchestrator`/`architect` 호출, 또는 사용자의 yes가 있을 때까지 계속 거절한다. 새 L3 요청이 오면 다시 작동하고, 오케스트레이션된 세션의 서브에이전트는 제외된다. 라우터는 L3를 먼저 보고, `/idea` 트리거가 더 좁으며, 몇 마디 덧붙인 yes 답도 받아들인다. 한계: Bash로 쓰는 파일은 편집 훅을 우회하고, Claude가 직접 쓴 `PLAN.md`도 계획으로 인정된다.
 
 ## 작업 모드별
 
@@ -43,6 +45,8 @@
 | document | 용어와 사실은 `scout`, 긴 초안은 `implementer`, 출처 대조는 `reviewer` |
 | research | `web-reader` 병렬(10줄, 출처 표기) 후 조율자가 종합 |
 | data | 먼저 요약, `implementer`가 읽기 전용 분석 스크립트를 저장해 작성, `reviewer`가 방법 확인 |
+
+모드별 코딩 에이전트: coding은 모두 켜 두고, data는 `implementer`와 `debugger`, document는 `implementer`만 두며, research는 셋 모두 `agents-off/`에 보관한다.
 
 ## Hugging Face 작업
 

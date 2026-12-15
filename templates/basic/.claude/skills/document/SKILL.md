@@ -8,10 +8,10 @@ disable-model-invocation: true
 Read `../mode-undo/SWITCH.md` from this skill's folder and follow it with MODE = `document`.
 Arguments: $ARGUMENTS
 
-Local preset:
+Local preset (built into `MB plan-mode`; a hint for the plan input):
 - On: documents, slides, PDF, writing, translation, drive and mail connectors already set up.
 - Off: language servers, build, test, deploy and data-pipeline tools.
-- Optional: offer to turn off the coding-only agents `implementer`, `debugger`, `architect` if present (Team below then does without them).
+- Agents: `implementer` on; `debugger`, `architect` go to `agents-off/` in the same plan.
 
 Helper: `python doc_lint.py PATH...` (this skill's folder; `--glossary`, `--max-chars`).
 Team: `scout` gathers terms and facts, `implementer` drafts long parts, `reviewer` checks claims against sources (opus for executive or legal text).

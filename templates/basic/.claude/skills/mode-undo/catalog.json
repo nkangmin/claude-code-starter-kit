@@ -1,0 +1,579 @@
+[
+ {
+  "id": "check",
+  "kind": "skill",
+  "icon_badge": "🔍",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"22\" cy=\"22\" r=\"12\"/><line x1=\"31\" y1=\"31\" x2=\"40\" y2=\"40\"/><path d=\"M17 22l4 4 6-8\"/></svg>",
+  "color": "#2e8b57",
+  "title_ko": "저장 전 점검",
+  "title_en": "Check before saving",
+  "summary_ko": "바꾼 내용에 실수가 없는지 저장 전에 살펴 줘요.",
+  "summary_en": "Looks over your changes for mistakes before you save them.",
+  "detail_ko": "지금까지 바꾼 내용을 훑어보고 버그, 새어 나간 비밀번호, 빠진 테스트가 있는지 쉬운 말로 알려 줘요. 저장(커밋)하기 직전에 쓰면 안심이 돼요.",
+  "detail_en": "It reads your current changes and tells you in plain words about bugs, leaked passwords or missing tests. Handy right before you save your work.",
+  "example_ko": "저장하기 전에 바꾼 내용을 점검해 줘.",
+  "example_en": "Check my changes before I save them.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "fix",
+  "kind": "skill",
+  "icon_badge": "🔧",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M30 8a10 10 0 0 0-9 14L8 35l5 5 13-13a10 10 0 0 0 14-9l-6 6-5-1-1-5z\"/></svg>",
+  "color": "#d9822b",
+  "title_ko": "오류 고치기",
+  "title_en": "Fix an error",
+  "summary_ko": "오류 메시지를 보고 원인을 찾아 조금만 고쳐요.",
+  "summary_en": "Finds why an error happens and fixes it with a small change.",
+  "detail_ko": "오류 문구나 실패한 테스트를 알려 주면 원인을 찾고, 꼭 필요한 만큼만 고친 뒤 다시 실행해서 해결됐는지 보여 줘요.",
+  "detail_en": "Give it an error message or a failing test. It finds the cause, changes as little as needed, and runs it again to prove it works.",
+  "example_ko": "이 오류 메시지 때문에 막혔어, 고쳐 줘.",
+  "example_en": "I am stuck on this error message, please fix it.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "handoff",
+  "kind": "skill",
+  "icon_badge": "📝",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"10\" y=\"6\" width=\"28\" height=\"36\" rx=\"3\"/><line x1=\"16\" y1=\"16\" x2=\"32\" y2=\"16\"/><line x1=\"16\" y1=\"24\" x2=\"32\" y2=\"24\"/><line x1=\"16\" y1=\"32\" x2=\"26\" y2=\"32\"/></svg>",
+  "color": "#7a5cc7",
+  "title_ko": "작업 인수인계 메모",
+  "title_en": "Hand-off note",
+  "summary_ko": "다음 대화에서 이어 가도록 메모를 남겨요.",
+  "summary_en": "Leaves a note so the next chat can continue where you stopped.",
+  "detail_ko": "지금까지 한 일과 남은 일을 SESSION_NOTES.md 파일에 적어 둬요. 새 대화를 열어도 처음부터 설명하지 않아도 돼요.",
+  "detail_en": "It writes what is done and what is left into a file called SESSION_NOTES.md. A new chat can pick up from there without you explaining again.",
+  "example_ko": "오늘 작업을 메모로 남겨 줘, 내일 이어서 할게.",
+  "example_en": "Write a note of today's work so I can continue tomorrow.",
+  "modes": [
+   "coding",
+   "document",
+   "research",
+   "data"
+  ]
+ },
+ {
+  "id": "hf-models",
+  "kind": "skill",
+  "icon_badge": "🤖",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"26\" r=\"13\"/><circle cx=\"19\" cy=\"24\" r=\"2\"/><circle cx=\"29\" cy=\"24\" r=\"2\"/><path d=\"M19 31q5 4 10 0\"/><line x1=\"24\" y1=\"6\" x2=\"24\" y2=\"13\"/></svg>",
+  "color": "#e0a800",
+  "title_ko": "AI 모델 찾기",
+  "title_en": "Find AI models",
+  "summary_ko": "내 작업에 맞는 공개 AI 모델을 찾아 비교해 줘요.",
+  "summary_en": "Finds and compares ready-made AI models for your task.",
+  "detail_ko": "Hugging Face에서 크기, 사용 조건, 인기를 비교해 알맞은 모델을 고르고 불러오는 방법까지 알려 줘요.",
+  "detail_en": "It looks through Hugging Face, compares size, usage terms and popularity, and shows how to load the model you pick.",
+  "example_ko": "한국어 글을 요약하는 AI 모델을 찾아 줘.",
+  "example_en": "Find an AI model that can summarize text.",
+  "modes": [
+   "data"
+  ]
+ },
+ {
+  "id": "idea",
+  "kind": "skill",
+  "icon_badge": "💡",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M24 6a12 12 0 0 0-6 22v6h12v-6a12 12 0 0 0-6-22z\"/><line x1=\"19\" y1=\"40\" x2=\"29\" y2=\"40\"/><line x1=\"21\" y1=\"44\" x2=\"27\" y2=\"44\"/></svg>",
+  "color": "#f2b01e",
+  "title_ko": "아이디어 구체화",
+  "title_en": "Shape an idea",
+  "summary_ko": "대충 떠오른 생각을 작은 계획으로 만들어 줘요.",
+  "summary_en": "Turns a rough idea into a small step-by-step plan.",
+  "detail_ko": "몇 가지 질문으로 생각을 정리해 짧은 계획을 쓰고, 한 단계씩 확인하면서 만들어 가요.",
+  "detail_en": "It asks a few questions, writes a short plan, and builds it one checked step at a time.",
+  "example_ko": "가계부 앱을 만들고 싶은데 어디서부터 할지 모르겠어.",
+  "example_en": "I want to build a budget app but do not know where to start.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "kit-init",
+  "kind": "skill",
+  "icon_badge": "📌",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M24 6l6 12 12 2-9 9 2 13-11-6-11 6 2-13-9-9 12-2z\"/></svg>",
+  "color": "#3b7dd8",
+  "title_ko": "프로젝트 안내서 만들기",
+  "title_en": "Create project guide",
+  "summary_ko": "이 프로젝트의 규칙을 적은 안내 파일을 만들어요.",
+  "summary_en": "Writes a short guide file about this project for Claude.",
+  "detail_ko": "실제로 실행해 본 명령과 꼭 필요한 규칙만 CLAUDE.md에 적어 둬요. 다음부터 Claude가 프로젝트를 빨리 이해해요.",
+  "detail_en": "It puts only commands it really ran and the rules that matter into CLAUDE.md, so Claude understands your project faster next time.",
+  "example_ko": "이 프로젝트에 맞는 CLAUDE.md를 만들어 줘.",
+  "example_en": "Create a CLAUDE.md that fits this project.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "mode-reset",
+  "kind": "skill",
+  "icon_badge": "🧹",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 20h24l-3 22H15z\"/><line x1=\"8\" y1=\"14\" x2=\"40\" y2=\"14\"/><path d=\"M18 14l2-6h8l2 6\"/></svg>",
+  "color": "#c4584f",
+  "title_ko": "모드 초기화",
+  "title_en": "Reset mode",
+  "summary_ko": "모드가 켠 것들을 끄고 처음 상태로 돌려요.",
+  "summary_en": "Turns off what a mode switched on and starts clean.",
+  "detail_ko": "작업 모드가 켜 둔 도구를 모두 끄고 모드를 비워요. 마음이 바뀌면 되돌릴 수 있어요.",
+  "detail_en": "It switches off the tools a work mode turned on and clears the mode. You can undo it if you change your mind.",
+  "example_ko": "모드를 전부 초기화해 줘.",
+  "example_en": "Reset all modes for me.",
+  "modes": [
+   "coding",
+   "document",
+   "research",
+   "data"
+  ]
+ },
+ {
+  "id": "mode-undo",
+  "kind": "skill",
+  "icon_badge": "↩️",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 10L8 20l10 10\"/><path d=\"M8 20h20a10 10 0 0 1 0 20H20\"/></svg>",
+  "color": "#5a8f7b",
+  "title_ko": "모드 되돌리기",
+  "title_en": "Undo mode change",
+  "summary_ko": "방금 한 모드 전환을 취소해요.",
+  "summary_en": "Takes back the last mode change.",
+  "detail_ko": "모드를 바꾸거나 초기화한 직후 마음이 바뀌면 이전 상태로 돌려 줘요.",
+  "detail_en": "If you switch or reset a mode and change your mind, it brings back the earlier state.",
+  "example_ko": "방금 모드 바꾼 걸 취소해 줘.",
+  "example_en": "Undo the mode change I just made.",
+  "modes": [
+   "coding",
+   "document",
+   "research",
+   "data"
+  ]
+ },
+ {
+  "id": "orchestrate",
+  "kind": "skill",
+  "icon_badge": "🧭",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"24\" r=\"16\"/><path d=\"M30 18l-4 10-10 4 4-10z\"/></svg>",
+  "color": "#8a4fbf",
+  "title_ko": "큰 작업 나눠 맡기기",
+  "title_en": "Split big tasks",
+  "summary_ko": "크고 복잡한 일을 알맞은 팀으로 나눠 진행해요.",
+  "summary_en": "Splits a big, messy job among a small team of helpers.",
+  "detail_ko": "일의 크기와 위험을 먼저 따져 보고, 필요한 만큼의 도우미에게 파일을 나눠 맡긴 뒤 결과를 확인해요.",
+  "detail_en": "It first judges how big and risky the job is, hands out files to as few helpers as needed, and checks the results.",
+  "example_ko": "여러 파일을 고쳐야 하는 큰 작업인데 알아서 나눠서 진행해 줘.",
+  "example_en": "This job touches many files, please split it up and run it.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "safe-ask",
+  "kind": "skill",
+  "icon_badge": "🛡️",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M24 6l14 5v12c0 9-6 15-14 19-8-4-14-10-14-19V11z\"/></svg>",
+  "color": "#2f9e9e",
+  "title_ko": "넓은 요청 안전하게 좁히기",
+  "title_en": "Narrow broad requests",
+  "summary_ko": "\"다 고쳐줘\" 같은 넓은 부탁을 안전하게 좁혀요.",
+  "summary_en": "Narrows a very broad request so nothing gets broken.",
+  "detail_ko": "범위가 너무 넓은 부탁이면 먼저 무엇을 바꿀지 물어보고, 작은 단위로 안전하게 진행해요.",
+  "detail_en": "When a request is too broad, it asks what to change first and then works in small safe steps.",
+  "example_ko": "코드를 전부 다 고쳐줘.",
+  "example_en": "Fix everything in my code.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "start",
+  "kind": "skill",
+  "icon_badge": "🚀",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M24 6c8 4 12 12 10 22l-6 4h-8l-6-4C12 18 16 10 24 6z\"/><circle cx=\"24\" cy=\"18\" r=\"3\"/><path d=\"M16 34l-4 8 8-4M32 34l4 8-8-4\"/></svg>",
+  "color": "#e5533d",
+  "title_ko": "처음 시작 안내",
+  "title_en": "Getting started",
+  "summary_ko": "처음 쓰는 분을 위한 기본 사용법을 알려 줘요.",
+  "summary_en": "Shows a first-time user the basic steps.",
+  "detail_ko": "프로젝트 상태를 살피고 안전을 확인한 뒤, 따라 해 볼 만한 말 세 가지와 기본 조작법을 알려 줘요.",
+  "detail_en": "It checks the project, makes sure it is safe, and gives three things to try plus the basic controls.",
+  "example_ko": "Claude Code를 처음 써 보는데 뭐부터 하면 돼?",
+  "example_en": "This is my first time using Claude Code. Where do I begin?",
+  "modes": [
+   "coding",
+   "document",
+   "research",
+   "data"
+  ]
+ },
+ {
+  "id": "architect",
+  "kind": "agent",
+  "icon_badge": "📐",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"8\" width=\"32\" height=\"32\" rx=\"3\"/><line x1=\"8\" y1=\"24\" x2=\"40\" y2=\"24\"/><line x1=\"24\" y1=\"8\" x2=\"24\" y2=\"40\"/></svg>",
+  "color": "#3f6fb5",
+  "title_ko": "설계 담당",
+  "title_en": "Planner",
+  "summary_ko": "코드를 짜기 전에 큰 그림을 먼저 그려요.",
+  "summary_en": "Draws the big picture before any code is written.",
+  "detail_ko": "큰 작업을 어떻게 나눌지, 누가 어느 파일을 맡을지, 어떻게 확인할지 아주 짧은 설계서로 정리해요.",
+  "detail_en": "It writes a very short plan: how to split the work, who owns which files and how to check the result.",
+  "example_ko": "작업을 시작하기 전에 설계부터 짜 줘.",
+  "example_en": "Make a plan before we start the work.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "chief-orchestrator",
+  "kind": "agent",
+  "icon_badge": "🎛️",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"10\" y1=\"12\" x2=\"38\" y2=\"12\"/><line x1=\"10\" y1=\"24\" x2=\"38\" y2=\"24\"/><line x1=\"10\" y1=\"36\" x2=\"38\" y2=\"36\"/><circle cx=\"18\" cy=\"12\" r=\"3\"/><circle cx=\"30\" cy=\"24\" r=\"3\"/><circle cx=\"22\" cy=\"36\" r=\"3\"/></svg>",
+  "color": "#7b4fa8",
+  "title_ko": "총괄 담당",
+  "title_en": "Team lead",
+  "summary_ko": "복잡한 요청을 받아 팀을 꾸리고 지휘해요.",
+  "summary_en": "Takes a complex request and runs a small team for it.",
+  "detail_ko": "일의 크기를 판단해 가장 작은 팀을 만들고, 맡을 파일과 확인 방법을 정해 줘요.",
+  "detail_en": "It judges the size of the job, builds the smallest team, and decides who owns what and how it is checked.",
+  "example_ko": "이 복잡한 작업을 알아서 팀을 꾸려 처리해 줘.",
+  "example_en": "Set up a team and handle this complicated job.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "debugger",
+  "kind": "agent",
+  "icon_badge": "🐞",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 18a7 9 0 0 1 14 0v10a7 9 0 0 1-14 0z\"/><line x1=\"10\" y1=\"22\" x2=\"17\" y2=\"24\"/><line x1=\"38\" y1=\"22\" x2=\"31\" y2=\"24\"/><line x1=\"10\" y1=\"34\" x2=\"17\" y2=\"31\"/><line x1=\"38\" y1=\"34\" x2=\"31\" y2=\"31\"/><line x1=\"20\" y1=\"10\" x2=\"22\" y2=\"14\"/></svg>",
+  "color": "#c44d4d",
+  "title_ko": "원인 찾기 담당",
+  "title_en": "Cause finder",
+  "summary_ko": "실패한 이유를 찾아 최소한의 수정안만 알려 줘요.",
+  "summary_en": "Finds why something failed and suggests the smallest fix.",
+  "detail_ko": "실패 기록을 읽고 진짜 원인을 찾아요. 파일은 직접 고치지 않고 어떻게 고칠지만 알려 줘요.",
+  "detail_en": "It reads the failure log, finds the real cause and names the smallest fix. It does not edit files itself.",
+  "example_ko": "이 테스트가 왜 실패하는지 원인만 찾아 줘.",
+  "example_en": "Just find out why this test fails.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "guide",
+  "kind": "agent",
+  "icon_badge": "🧑‍🏫",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"24\" r=\"16\"/><path d=\"M19 20a5 5 0 1 1 7 4.5c-1.5 1-2 2-2 3.5\"/><circle cx=\"24\" cy=\"34\" r=\"1\"/></svg>",
+  "color": "#2a9d8f",
+  "title_ko": "초보자 도우미",
+  "title_en": "Beginner helper",
+  "summary_ko": "어려운 말을 쉽게 풀어 주고 다음에 할 일을 알려 줘요.",
+  "summary_en": "Explains hard words simply and suggests a safe next step.",
+  "detail_ko": "프로젝트 상태를 짧게 알려 주고, 낯선 용어를 쉬운 말로 설명하고, 안전하게 해 볼 명령을 골라 줘요. 읽기만 해서 파일은 바뀌지 않아요.",
+  "detail_en": "It gives a short status, explains unfamiliar terms in plain words and picks a safe command to try. It only reads, so nothing changes.",
+  "example_ko": "'커밋'이 무슨 뜻이야? 쉽게 설명해 줘.",
+  "example_en": "What does 'commit' mean? Explain it simply.",
+  "modes": [
+   "coding",
+   "document",
+   "research",
+   "data"
+  ]
+ },
+ {
+  "id": "implementer",
+  "kind": "agent",
+  "icon_badge": "🛠️",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"26\" width=\"22\" height=\"10\" rx=\"3\"/><path d=\"M30 28l10-10-4-4-10 10\"/><line x1=\"14\" y1=\"36\" x2=\"14\" y2=\"42\"/><line x1=\"24\" y1=\"36\" x2=\"24\" y2=\"42\"/></svg>",
+  "color": "#d17a22",
+  "title_ko": "구현 담당",
+  "title_en": "Builder",
+  "summary_ko": "정해진 일부분을 맡아 만들고 직접 시험해 봐요.",
+  "summary_en": "Builds one assigned part and tests it.",
+  "detail_ko": "받은 파일 안에서만 작업하고, 끝나면 관련 테스트를 돌려 결과를 알려 줘요.",
+  "detail_en": "It works only inside the files it is given, then runs the related tests and reports the result.",
+  "example_ko": "이 부분만 맡아서 만들고 테스트까지 돌려 줘.",
+  "example_en": "Build just this part and run its tests.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "reviewer",
+  "kind": "agent",
+  "icon_badge": "🧐",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"8\" width=\"32\" height=\"32\" rx=\"3\"/><path d=\"M16 24l6 6 11-12\"/></svg>",
+  "color": "#4a7fc1",
+  "title_ko": "검토 담당",
+  "title_en": "Reviewer",
+  "summary_ko": "새로운 눈으로 바뀐 내용을 다시 확인해요.",
+  "summary_en": "Looks over the changes with fresh eyes.",
+  "detail_ko": "계획이나 요구사항에 맞게 바뀌었는지 처음 보는 입장에서 확인해요. 어려운 변경을 저장하기 전에 좋아요.",
+  "detail_en": "It checks the changes against the plan or request from a clean start. Good before saving a hard change.",
+  "example_ko": "방금 바꾼 내용이 계획대로인지 검토해 줘.",
+  "example_en": "Review whether my change matches the plan.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "scout",
+  "kind": "agent",
+  "icon_badge": "🔭",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 30l24-14 4 8-24 14z\"/><line x1=\"34\" y1=\"12\" x2=\"40\" y2=\"24\"/><line x1=\"18\" y1=\"40\" x2=\"14\" y2=\"44\"/></svg>",
+  "color": "#4f9d5d",
+  "title_ko": "탐색 담당",
+  "title_en": "Searcher",
+  "summary_ko": "필요한 파일과 위치만 찾아서 알려 줘요.",
+  "summary_en": "Finds just the files and lines you need.",
+  "detail_ko": "넓은 범위를 검색하고 중요한 파일과 줄 번호만 돌려줘서 대화가 길어지지 않아요.",
+  "detail_en": "It searches widely and returns only the key files and line numbers, so your chat stays short.",
+  "example_ko": "로그인 기능이 어느 파일에 있는지 찾아 줘.",
+  "example_en": "Find which file holds the login feature.",
+  "modes": [
+   "coding",
+   "research"
+  ]
+ },
+ {
+  "id": "web-reader",
+  "kind": "agent",
+  "icon_badge": "🌐",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"24\" r=\"16\"/><line x1=\"8\" y1=\"24\" x2=\"40\" y2=\"24\"/><path d=\"M24 8c-6 5-6 27 0 32M24 8c6 5 6 27 0 32\"/></svg>",
+  "color": "#2b8fc4",
+  "title_ko": "웹 읽기 담당",
+  "title_en": "Web reader",
+  "summary_ko": "웹 페이지를 읽고 답과 출처만 알려 줘요.",
+  "summary_en": "Reads web pages and gives you the answer with sources.",
+  "detail_ko": "긴 웹 글을 대신 읽고 핵심 답과 주소만 돌려줘요. 대화가 복잡해지지 않아요.",
+  "detail_en": "It reads long web pages for you and returns just the answer and the links, keeping your chat tidy.",
+  "example_ko": "이 사이트 내용을 읽고 요점만 알려 줘.",
+  "example_en": "Read this website and tell me the key points.",
+  "modes": [
+   "research",
+   "document"
+  ]
+ },
+ {
+  "id": "coding",
+  "kind": "mode",
+  "icon_badge": "💻",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 14L8 24l10 10M30 14l10 10-10 10\"/><line x1=\"27\" y1=\"10\" x2=\"21\" y2=\"38\"/></svg>",
+  "color": "#3b7dd8",
+  "title_ko": "코딩 모드",
+  "title_en": "Coding mode",
+  "summary_ko": "코드 작업에 필요한 도구를 한 번에 켜요.",
+  "summary_en": "Turns on the tools you need for programming.",
+  "detail_ko": "코드를 짜고 고치는 데 맞는 스킬과 도우미를 켜고, 관계없는 것은 꺼서 화면과 비용을 아껴요.",
+  "detail_en": "It turns on the skills and helpers for writing and fixing code, and turns off unrelated ones.",
+  "example_ko": "코딩 모드로 바꿔 줘.",
+  "example_en": "Switch to coding mode.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "document",
+  "kind": "mode",
+  "icon_badge": "📄",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 6h17l9 9v27H12z\"/><path d=\"M29 6v9h9\"/><line x1=\"18\" y1=\"24\" x2=\"32\" y2=\"24\"/><line x1=\"18\" y1=\"32\" x2=\"32\" y2=\"32\"/></svg>",
+  "color": "#c47f2a",
+  "title_ko": "문서 모드",
+  "title_en": "Document mode",
+  "summary_ko": "글과 문서 작업에 맞게 도구를 정리해요.",
+  "summary_en": "Sets up the tools for writing documents.",
+  "detail_ko": "보고서, 메일, 발표 자료처럼 글 쓰는 일에 필요한 것만 켜 줘요.",
+  "detail_en": "It enables only what you need for reports, emails and slides.",
+  "example_ko": "문서 모드로 바꿔 줘.",
+  "example_en": "Switch to document mode.",
+  "modes": [
+   "document"
+  ]
+ },
+ {
+  "id": "research",
+  "kind": "mode",
+  "icon_badge": "🔬",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"20\" cy=\"20\" r=\"11\"/><line x1=\"28\" y1=\"28\" x2=\"40\" y2=\"40\"/><line x1=\"15\" y1=\"20\" x2=\"25\" y2=\"20\"/></svg>",
+  "color": "#2a9d8f",
+  "title_ko": "조사 모드",
+  "title_en": "Research mode",
+  "summary_ko": "자료를 찾고 정리하는 데 맞게 도구를 켜요.",
+  "summary_en": "Sets up the tools for looking things up.",
+  "detail_ko": "웹 검색과 자료 읽기에 필요한 도구를 켜서 출처가 있는 답을 얻기 쉬워요.",
+  "detail_en": "It enables search and reading tools so you get answers with sources.",
+  "example_ko": "조사 모드로 바꿔 줘.",
+  "example_en": "Switch to research mode.",
+  "modes": [
+   "research"
+  ]
+ },
+ {
+  "id": "data",
+  "kind": "mode",
+  "icon_badge": "📊",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"10\" y1=\"38\" x2=\"40\" y2=\"38\"/><rect x=\"12\" y=\"24\" width=\"6\" height=\"14\" rx=\"1\"/><rect x=\"22\" y=\"14\" width=\"6\" height=\"24\" rx=\"1\"/><rect x=\"32\" y=\"8\" width=\"6\" height=\"30\" rx=\"1\"/></svg>",
+  "color": "#8a4fbf",
+  "title_ko": "데이터 모드",
+  "title_en": "Data mode",
+  "summary_ko": "표와 숫자를 분석하는 데 맞게 도구를 켜요.",
+  "summary_en": "Sets up the tools for working with tables and numbers.",
+  "detail_ko": "엑셀, CSV 같은 자료를 읽고 요약하고 그래프를 그리는 일에 맞춰 줘요.",
+  "detail_en": "It prepares things for reading, summarizing and charting spreadsheets and CSV files.",
+  "example_ko": "데이터 모드로 바꿔 줘.",
+  "example_en": "Switch to data mode.",
+  "modes": [
+   "data"
+  ]
+ },
+ {
+  "id": "code-review",
+  "kind": "plugin",
+  "icon_badge": "✅",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 8h20v32H14z\"/><path d=\"M19 20l4 4 7-8\"/></svg>",
+  "color": "#3a8f5c",
+  "title_ko": "코드 리뷰 플러그인",
+  "title_en": "Code review plugin",
+  "summary_ko": "코드 변경을 꼼꼼히 봐 주는 추가 기능이에요.",
+  "summary_en": "An add-on that reviews code changes carefully.",
+  "detail_ko": "공식 플러그인으로 설치하면 변경한 코드의 문제 후보를 여러 관점에서 점검해 줘요.",
+  "detail_en": "Once installed, it checks your changed code from several angles for possible problems.",
+  "example_ko": "이 코드 변경을 리뷰해 줘.",
+  "example_en": "Review this code change.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "document-office",
+  "kind": "plugin",
+  "icon_badge": "📑",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"10\" width=\"32\" height=\"28\" rx=\"3\"/><line x1=\"8\" y1=\"18\" x2=\"40\" y2=\"18\"/><line x1=\"16\" y1=\"26\" x2=\"32\" y2=\"26\"/><line x1=\"16\" y1=\"32\" x2=\"28\" y2=\"32\"/></svg>",
+  "color": "#d0702a",
+  "title_ko": "오피스 문서 플러그인",
+  "title_en": "Office documents plugin",
+  "summary_ko": "워드, 엑셀, 파워포인트 파일을 다뤄요.",
+  "summary_en": "Works with Word, Excel and PowerPoint files.",
+  "detail_ko": "문서, 표, 발표 파일을 읽고 만들고 고치는 추가 기능이에요. 처음 쓸 때 직접 설치해야 해요.",
+  "detail_en": "An add-on to read, create and edit documents, sheets and slides. You install it yourself once.",
+  "example_ko": "이 엑셀 파일을 정리해서 보고서로 만들어 줘.",
+  "example_en": "Turn this Excel file into a clean report.",
+  "modes": [
+   "document",
+   "data"
+  ]
+ },
+ {
+  "id": "data-analysis",
+  "kind": "plugin",
+  "icon_badge": "📈",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 38l10-12 8 6 14-20\"/><line x1=\"8\" y1=\"42\" x2=\"40\" y2=\"42\"/></svg>",
+  "color": "#7b52c4",
+  "title_ko": "데이터 분석 플러그인",
+  "title_en": "Data analysis plugin",
+  "summary_ko": "숫자를 분석하고 그래프로 보여 줘요.",
+  "summary_en": "Analyzes numbers and shows them as charts.",
+  "detail_ko": "표 파일을 불러와 평균, 추세, 이상한 값을 찾고 그래프로 그려 줘요.",
+  "detail_en": "It loads a table and finds averages, trends and odd values, then draws charts.",
+  "example_ko": "이 매출 파일에서 눈에 띄는 변화를 찾아 줘.",
+  "example_en": "Find notable changes in this sales file.",
+  "modes": [
+   "data"
+  ]
+ },
+ {
+  "id": "web-research",
+  "kind": "plugin",
+  "icon_badge": "🔎",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"22\" cy=\"22\" r=\"13\"/><line x1=\"32\" y1=\"32\" x2=\"42\" y2=\"42\"/><path d=\"M16 22h12M22 16v12\"/></svg>",
+  "color": "#2b8fc4",
+  "title_ko": "웹 조사 플러그인",
+  "title_en": "Web research plugin",
+  "summary_ko": "웹을 검색해 자료를 모아 줘요.",
+  "summary_en": "Searches the web and gathers information.",
+  "detail_ko": "여러 사이트를 찾아 읽고 출처와 함께 정리해 주는 추가 기능이에요.",
+  "detail_en": "An add-on that finds and reads several sites and sums them up with sources.",
+  "example_ko": "이 주제에 대한 최신 자료를 찾아 정리해 줘.",
+  "example_en": "Gather the latest information on this topic.",
+  "modes": [
+   "research"
+  ]
+ },
+ {
+  "id": "git-pr",
+  "kind": "plugin",
+  "icon_badge": "🔀",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"14\" cy=\"12\" r=\"4\"/><circle cx=\"14\" cy=\"36\" r=\"4\"/><circle cx=\"34\" cy=\"16\" r=\"4\"/><line x1=\"14\" y1=\"16\" x2=\"14\" y2=\"32\"/><path d=\"M34 20c0 8-10 6-18 14\"/></svg>",
+  "color": "#d4542e",
+  "title_ko": "깃·PR 플러그인",
+  "title_en": "Git and PR plugin",
+  "summary_ko": "변경 저장과 공유 과정을 도와줘요.",
+  "summary_en": "Helps save and share your changes.",
+  "detail_ko": "변경 내용을 저장하고, 다른 사람에게 보여 줄 요청(PR)을 만드는 일을 도와줘요. GitHub 로그인이 필요할 수 있어요.",
+  "detail_en": "It helps save your changes and create a pull request for others to see. You may need to sign in to GitHub.",
+  "example_ko": "바꾼 내용을 저장하고 공유 요청을 만들어 줘.",
+  "example_en": "Save my changes and open a pull request.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "testing",
+  "kind": "plugin",
+  "icon_badge": "🧪",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6h12M20 6v14L10 38a3 3 0 0 0 3 4h22a3 3 0 0 0 3-4L28 20V6\"/><line x1=\"15\" y1=\"32\" x2=\"33\" y2=\"32\"/></svg>",
+  "color": "#3aa38a",
+  "title_ko": "테스트 플러그인",
+  "title_en": "Testing plugin",
+  "summary_ko": "프로그램이 잘 동작하는지 시험해 줘요.",
+  "summary_en": "Tests whether your program really works.",
+  "detail_ko": "시험 코드를 만들고 실행해서 어디가 깨지는지 보여 줘요.",
+  "detail_en": "It writes and runs tests and shows what breaks.",
+  "example_ko": "이 기능이 잘 동작하는지 시험해 줘.",
+  "example_en": "Test whether this feature works.",
+  "modes": [
+   "coding"
+  ]
+ },
+ {
+  "id": "design",
+  "kind": "plugin",
+  "icon_badge": "🎨",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M24 6C13 6 6 14 6 24s8 18 16 18c4 0 4-4 2-7s0-5 4-5h8c4 0 6-3 6-6C42 13 34 6 24 6z\"/><circle cx=\"16\" cy=\"22\" r=\"2\"/><circle cx=\"24\" cy=\"15\" r=\"2\"/><circle cx=\"33\" cy=\"20\" r=\"2\"/></svg>",
+  "color": "#d14f8a",
+  "title_ko": "디자인 플러그인",
+  "title_en": "Design plugin",
+  "summary_ko": "화면 모양과 그림 작업을 도와줘요.",
+  "summary_en": "Helps with looks, layouts and pictures.",
+  "detail_ko": "웹 화면 구성, 색, 아이콘 같은 디자인 작업을 도와주는 추가 기능이에요.",
+  "detail_en": "An add-on for page layouts, colors and icons.",
+  "example_ko": "이 화면을 더 보기 좋게 바꿔 줘.",
+  "example_en": "Make this screen look nicer.",
+  "modes": [
+   "coding",
+   "document"
+  ]
+ },
+ {
+  "id": "productivity",
+  "kind": "plugin",
+  "icon_badge": "⏱️",
+  "icon_svg": "<svg viewBox=\"0 0 48 48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"26\" r=\"15\"/><line x1=\"24\" y1=\"26\" x2=\"24\" y2=\"16\"/><line x1=\"24\" y1=\"26\" x2=\"31\" y2=\"29\"/><line x1=\"20\" y1=\"6\" x2=\"28\" y2=\"6\"/></svg>",
+  "color": "#e0a21e",
+  "title_ko": "생산성 플러그인",
+  "title_en": "Productivity plugin",
+  "summary_ko": "일정, 메모, 할 일 정리를 도와줘요.",
+  "summary_en": "Helps organize schedules, notes and to-dos.",
+  "detail_ko": "메일, 일정, 메모 같은 일상 업무 앱과 연결해 정리해 주는 추가 기능이에요. 처음에 로그인이 필요해요.",
+  "detail_en": "An add-on that connects to everyday apps like mail and calendar. You sign in once.",
+  "example_ko": "이번 주 할 일을 정리해 줘.",
+  "example_en": "Organize my to-dos for this week.",
+  "modes": [
+   "document"
+  ]
+ }
+]

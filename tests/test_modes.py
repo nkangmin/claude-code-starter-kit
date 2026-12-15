@@ -3,12 +3,14 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "templates" / "basic" / ".claude" / "skills" / "mode-undo" / "mode_backup.py"
@@ -367,3 +369,505 @@ class ModeHooks(unittest.TestCase):
             call = {"transcript_path": str(log), "stop_hook_active": False}
             self.assertEqual(self.hook("playbook_stop.py", call, "coding"), "")
             self.assertIn("doc_lint.py", self.hook("playbook_stop.py", call, "document"))
+
+
+FAKE_CLAUDE = r'''
+import json, os, sys
+home = os.environ["FAKE_HOME"]
+state_file, log_file = os.path.join(home, "plugins.json"), os.path.join(home, "calls.log")
+args = sys.argv[1:]
+with open(log_file, "a") as log:
+    log.write(" ".join(args) + "\n")
+state = json.load(open(state_file))
+if args[:2] == ["plugin", "list"]:
+    print(json.dumps(state)); sys.exit(0)
+sub, pid = args[1], args[2]
+fail = os.path.join(home, "fail_once")
+if os.path.exists(fail) and open(fail).read().strip() == pid:
+    os.remove(fail); sys.exit(1)
+if os.path.exists(os.path.join(home, "fail_always")):
+    print(json.dumps({"outcome": "error"})); sys.exit(0)
+item = next((p for p in state if p["id"] == pid), None)
+if sub == "install" and item is None:
+    state.append({"id": pid, "scope": "user", "enabled": True})
+elif item is not None and sub in ("enable", "disable"):
+    item["enabled"] = sub == "enable"
+json.dump(state, open(state_file, "w"))
+print(json.dumps({"outcome": "ok"}))
+'''
+
+
+class Batch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.root, self.fake, self.project = base / "claude", base / "fake", base / "proj"
+        for folder in (self.root, self.fake, self.project):
+            folder.mkdir()
+        (self.fake / "claude.py").write_text(FAKE_CLAUDE, encoding="utf-8")
+        self.plugins([])
+        self.env = dict(os.environ, FAKE_HOME=str(self.fake),
+                        PLAYBOOK_CLAUDE_BIN=json.dumps([sys.executable, str(self.fake / "claude.py")]))
+
+    def plugins(self, items):
+        (self.fake / "plugins.json").write_text(json.dumps(items), encoding="utf-8")
+
+    def state(self):
+        return {p["id"]: p for p in json.loads((self.fake / "plugins.json").read_text(encoding="utf-8"))}
+
+    def calls(self):
+        path = self.fake / "calls.log"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def item(self, name, desc, folder="skills", agent=False):
+        if agent:
+            folder = "agents" if folder == "skills" else folder
+            path = self.root / folder / (name + ".md")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("---\nname: %s\ndescription: %s\n---\n" % (name, desc), encoding="utf-8")
+            return path
+        path = self.root / folder / name
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "SKILL.md").write_text("---\nname: %s\ndescription: %s\n---\n" % (name, desc), encoding="utf-8")
+        return path
+
+    def mb(self, *args, data=None, env=None):
+        done = subprocess.run([sys.executable, str(SCRIPT), *args, "--claude-dir", str(self.root)],
+                              input=json.dumps(data).encode("utf-8") if data is not None else b"",
+                              capture_output=True, env=env or self.env, cwd=str(self.project))
+        return done.returncode, json.loads(done.stdout.decode("utf-8"))
+
+    def seed(self):
+        self.item("pdf-maker", "Make PDF and docx office documents")
+        self.item("lint-helper", "Lint and test code", folder="skills-off")
+        self.item("mystery", "does a thing")
+        self.item("handoff", "Hand off work")
+        self.item("writer", "Slides and report drafting", agent=True)
+        self.item("implementer", "Implement code changes", folder="agents-off", agent=True)
+        self.item("reviewer", "Document review", agent=True)
+        self.plugins([{"id": "docs@mk", "scope": "user", "enabled": True, "description": "Word and PowerPoint tools"},
+                      {"id": "ts-lsp@mk", "scope": "user", "enabled": False, "description": "TypeScript language server"},
+                      {"id": "xl@mk", "scope": "project", "enabled": True, "description": "Excel spreadsheet tools"},
+                      {"id": "git@mk", "scope": "user", "enabled": True, "description": "git helper"}])
+
+    def plan(self, mode="coding", lang="en", extra=None):
+        args = ["plan-mode", mode, "--lang", lang, "--project-dir", str(self.project)]
+        if extra is not None:
+            path = self.fake / "extra.json"
+            path.write_text(json.dumps(extra), encoding="utf-8")
+            args += ["--file", str(path)]
+        code, out = self.mb(*args)
+        self.assertEqual(code, 0, out)
+        return out
+
+    @staticmethod
+    def ids(plan, key):
+        return {(e["kind"], e["id"]) for e in plan[key]}
+
+    def test_plan_mode_sorts_everything_and_installs_nothing(self):
+        self.seed()
+        (self.project / "CLAUDE.md").write_text("we use mystery daily", encoding="utf-8")
+        plan = self.plan(extra={"install": [{"id": "pyright@claude-plugins-official", "official": True}, {"id": "shady@x", "official": False},
+                                     {"id": "fake@mk", "official": True}],
+                                "manual": [{"name": "Gmail"}]})
+        self.assertEqual(self.ids(plan, "auto_enable"), {("skill", "lint-helper"), ("agent", "implementer"),
+                                                         ("plugin", "ts-lsp@mk"), ("plugin", "pyright@claude-plugins-official")})
+        self.assertEqual(self.ids(plan, "auto_disable"), {("skill", "pdf-maker"), ("agent", "writer"), ("plugin", "docs@mk")})
+        keep = self.ids(plan, "keep")
+        self.assertTrue({("skill", "mystery"), ("skill", "handoff"), ("agent", "reviewer"),
+                         ("plugin", "git@mk"), ("plugin", "shady@x"), ("plugin", "fake@mk")} <= keep)
+        self.assertEqual([m["id"] for m in plan["manual_only"]], ["xl@mk", "Gmail"])
+        self.assertIn("login", plan["manual_only"][1]["instruction"])
+        self.assertTrue((self.root / "skills" / "pdf-maker").is_dir())  # nothing moved
+        self.assertFalse(any(" install" in c for c in self.calls()))
+
+    def test_plan_mode_language_and_non_user_scope_manual(self):
+        self.seed()
+        plan = self.plan("coding", "ko")
+        self.assertEqual([m["id"] for m in plan["manual_only"]], ["xl@mk"])
+        self.assertIn("/plugin", plan["manual_only"][0]["instruction"])
+        self.assertNotIn("xl@mk", {e["id"] for e in plan["auto_disable"]})
+        plan = self.plan("document")
+        self.assertIn(("skill", "pdf-maker"), self.ids(plan, "keep"))
+
+    def test_agent_policy_per_mode(self):
+        for name in ("implementer", "debugger", "architect"):
+            self.item(name, "x", folder="agents-off", agent=True)
+        self.item("scout", "x", agent=True)
+        want = {"coding": ({"implementer", "debugger", "architect"}, set()),
+                "data": ({"implementer", "debugger"}, {"architect"}),
+                "document": ({"implementer"}, {"debugger", "architect"}),
+                "research": (set(), {"implementer", "debugger", "architect"})}
+        for mode, (on, off) in want.items():
+            plan = self.plan(mode)
+            enabled = {e["id"] for e in plan["auto_enable"] if e["kind"] == "agent"}
+            self.assertEqual(enabled, on, mode)
+            self.assertNotIn("scout", {e["id"] for e in plan["auto_disable"]})
+            self.assertEqual({e["id"] for e in plan["auto_disable"] if e["kind"] == "agent"}, set())
+        self.mb("apply-plan", data=self.plan("coding"))
+        plan = self.plan("research")
+        self.assertEqual({e["id"] for e in plan["auto_disable"] if e["kind"] == "agent"}, {"implementer", "debugger", "architect"})
+
+    def test_korean_keywords_classify_and_plan_out_stays_out_of_project(self):
+        self.item("ko-test", "코딩 테스트 도우미", folder="skills-off")
+        self.item("ko-doc", "보고서 제안서 작성")
+        self.item("ko-res", "논문 조사 팩트체크", folder="skills-off")
+        self.item("ko-data", "데이터 분석 차트", folder="skills-off")
+        for mode, name in (("coding", "ko-test"), ("research", "ko-res"), ("data", "ko-data")):
+            self.assertIn(("skill", name), self.ids(self.plan(mode), "auto_enable"), mode)
+        self.assertIn(("skill", "ko-doc"), self.ids(self.plan("coding"), "auto_disable"))
+        self.item("ko-doc2", "문서 번역", folder="skills-off")
+        self.assertIn(("skill", "ko-doc2"), self.ids(self.plan("document"), "auto_enable"))
+        code, out = self.mb("plan-mode", "coding", "--save-plan", "--project-dir", str(self.project))
+        self.assertEqual(code, 0)
+        self.assertEqual(Path(out["planFile"]), self.root / "playbook-state" / "mode-plan.json")
+        self.assertTrue(Path(out["planFile"]).is_file())
+        custom = self.fake / "p.json"
+        self.mb("plan-mode", "coding", "--out", str(custom), "--project-dir", str(self.project))
+        self.assertTrue(custom.is_file())
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_apply_plan_honors_plan_lang(self):
+        plan = {"mode": "coding", "lang": "ko", "auto_enable": [{"kind": "plugin", "id": "evil@x", "action": "install"}]}
+        code, out = self.mb("apply-plan", "--dry-run", data=plan)
+        ko = out["manual_only"][0]["instruction"]
+        self.assertTrue(any("가" <= ch <= "힣" for ch in ko), ko)
+        code, out = self.mb("apply-plan", "--dry-run", "--lang", "en", data=plan)
+        self.assertFalse(any("가" <= ch <= "힣" for ch in out["manual_only"][0]["instruction"]))
+
+    def test_plan_out_refuses_symlink(self):
+        real = self.fake / "real.json"
+        real.write_text("keep", encoding="utf-8")
+        link = self.fake / "link.json"
+        try:
+            os.symlink(real, link)
+        except (OSError, NotImplementedError, AttributeError) as exc:
+            self.skipTest("symlink creation not permitted: %s" % exc)
+        code, _ = self.mb("plan-mode", "coding", "--out", str(link), "--project-dir", str(self.project))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(real.read_text(encoding="utf-8"), "keep")
+        self.assertEqual([p.name for p in self.fake.glob("*.tmp")], [])
+
+    def test_korean_keyword_needs_word_start(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        try:
+            import mode_backup as mb
+        finally:
+            sys.path.pop(0)
+        self.assertEqual(mb.hits("유니코드 바코드 변환", "코드"), 0)
+        self.assertEqual(mb.hits("코드 리뷰 도구", "코드"), 1)
+
+    def test_undo_connector_text_follows_lang(self):
+        self.item("a", "x")
+        self.mb("push", "--mode", "coding", data={"connectors": [{"name": "Gmail", "enabledBefore": True}], "plugins": [], "skillMoves": []})
+        code, out = self.mb("undo-plan", "--lang", "ko", "--dry-run")
+        self.assertIn("커넥터", out["manual_only"][0]["instruction"])
+
+    def test_plan_mode_without_claude_skips_plugins(self):
+        self.seed()
+        env = dict(self.env, PLAYBOOK_CLAUDE_BIN=json.dumps([str(self.fake / "nope-not-here")]))
+        code, plan = self.mb("plan-mode", "coding", "--project-dir", str(self.project), env=env)
+        self.assertEqual(code, 0)
+        self.assertTrue(plan["plugins"].startswith("skipped"))
+        self.assertIn(("skill", "pdf-maker"), self.ids(plan, "auto_disable"))
+
+    def test_apply_plan_does_everything_in_one_call(self):
+        self.seed()
+        self.run_set = self.mb("set-mode", "document")
+        plan = self.plan()
+        code, out = self.mb("apply-plan", data=plan)
+        self.assertEqual((code, out["failed"]), (0, []), out)
+        self.assertTrue((self.root / "skills-off" / "pdf-maker").is_dir())
+        self.assertTrue((self.root / "skills" / "lint-helper").is_dir())
+        self.assertTrue((self.root / "agents" / "implementer.md").is_file())
+        self.assertTrue((self.root / "agents-off" / "writer.md").is_file())
+        self.assertTrue((self.root / "agents" / "reviewer.md").is_file())
+        self.assertFalse(self.state()["docs@mk"]["enabled"])
+        self.assertTrue(self.state()["ts-lsp@mk"]["enabled"])
+        self.assertTrue(self.state()["xl@mk"]["enabled"])
+        self.assertEqual((self.root / "mode").read_text(encoding="utf-8").strip(), "coding")
+        self.assertTrue(all("--scope user" in c for c in self.calls() if not c.startswith("plugin list")))
+        self.assertFalse(any("uninstall" in c for c in self.calls()))
+        backup = self.mb("status")[1]["current"]
+        self.assertEqual(backup["modeBefore"], "document")
+        self.assertEqual(len(backup["skillMoves"]), 4)
+
+    def test_dry_run_writes_and_runs_nothing(self):
+        self.seed()
+        plan = self.plan()
+        before = sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
+        self.calls_before = len(self.calls())
+        code, out = self.mb("apply-plan", "--dry-run", data=plan)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(before, sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*")))
+        self.assertEqual(len(self.calls()), self.calls_before)
+        self.assertIn(["disable", "docs@mk", "--scope", "user"], out["wouldRun"])
+        self.assertIn("pdf-maker", out["wouldMove"])
+        self.assertEqual(self.mb("undo-plan", "--dry-run")[0], 0)
+        self.assertEqual(self.mb("reset-exec", "--dry-run")[0], 0)
+        self.assertEqual(len(self.calls()), self.calls_before)
+
+    def test_failed_plugin_is_retried_once(self):
+        self.seed()
+        plan = self.plan()
+        (self.fake / "fail_once").write_text("docs@mk", encoding="utf-8")
+        code, out = self.mb("apply-plan", data=plan)
+        self.assertEqual((code, out["failed"]), (0, []), out)
+        self.assertEqual(sum(1 for c in self.calls() if c.startswith("plugin disable docs@mk")), 2)
+        (self.fake / "fail_always").write_text("x", encoding="utf-8")
+        self.plugins([{"id": "docs@mk", "scope": "user", "enabled": True}])
+        code, out = self.mb("apply-plan", data={"mode": "coding", "auto_disable": [
+            {"kind": "plugin", "id": "docs@mk", "action": "disable"}]})
+        self.assertEqual(code, 1)
+        self.assertEqual(out["failed"][0]["id"], "docs@mk")
+
+    def test_occupied_target_is_a_conflict_never_overwritten(self):
+        self.item("pdf-maker", "Make PDF office documents")
+        self.item("pdf-maker", "other copy", folder="skills-off")
+        code, out = self.mb("apply-plan", data={"mode": "coding", "auto_disable": [{"kind": "skill", "id": "pdf-maker"}]})
+        self.assertEqual(len(out["conflicts"]), 1, out)
+        self.assertIn("other copy", (self.root / "skills-off" / "pdf-maker" / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertTrue((self.root / "skills" / "pdf-maker").is_dir())
+
+    def test_protected_and_bad_ids_are_rejected(self):
+        self.item("handoff", "x")
+        self.plugins([{"id": "a@b", "scope": "user", "enabled": True}])
+        code, out = self.mb("apply-plan", data={"mode": "coding", "auto_disable": [
+            {"kind": "skill", "id": "handoff"}, {"kind": "skill", "id": "../escape"},
+            {"kind": "plugin", "id": "a@b; rm -rf /", "action": "disable"},
+            {"kind": "plugin", "id": "--scope", "action": "disable"},
+            {"kind": "plugin", "id": "a@b", "action": "uninstall"}]})
+        self.assertEqual(code, 1)
+        self.assertTrue((self.root / "skills" / "handoff").is_dir())
+        self.assertEqual(len(out["failed"]), 3, out)
+        self.assertEqual(len(out["conflicts"]), 2)
+        self.assertFalse(any("rm" in c or "uninstall" in c for c in self.calls()))
+
+    def test_install_only_from_official_marketplaces(self):
+        code, out = self.mb("apply-plan", data={"mode": "coding", "auto_enable": [
+            {"kind": "plugin", "id": "evil@x", "action": "install", "official": True},
+            {"kind": "plugin", "id": "ok@claude-plugins-official", "action": "install"}]})
+        self.assertEqual(code, 0, out)
+        self.assertIn("ok@claude-plugins-official", self.state())
+        self.assertNotIn("evil@x", self.state())
+        self.assertEqual([m["id"] for m in out["manual_only"]], ["evil@x"])
+        self.assertTrue(out["manual_only"][0]["instruction"])
+        self.assertFalse(any("evil@x" in c for c in self.calls()))
+
+    def test_plugin_id_must_match_whole_string(self):
+        self.plugins([{"id": "a@b", "scope": "user", "enabled": True}])
+        code, out = self.mb("apply-plan", data={"mode": "coding", "auto_disable": [
+            {"kind": "plugin", "id": "a@b\n", "action": "disable"}]})
+        self.assertEqual(code, 1, out)
+        self.assertTrue(self.state()["a@b"]["enabled"])
+        self.assertFalse(any(c.startswith("plugin disable") for c in self.calls()))
+
+    def test_claude_lookup_ignores_the_current_folder(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mode_backup_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        name = "claude.exe" if os.name == "nt" else "claude"
+        (self.project / name).write_bytes(b"x")
+        os.chmod(self.project / name, 0o755)
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(self.project)
+        path = os.pathsep.join([str(self.project).upper() if os.name == "nt" else str(self.project), str(self.fake)])
+        with mock.patch.dict(os.environ, {"PATH": path, "NoDefaultCurrentDirectoryInExePath": ""}):
+            self.assertIsNone(module.which_claude())
+        (self.fake / name).write_bytes(b"x")
+        os.chmod(self.fake / name, 0o755)
+        with mock.patch.dict(os.environ, {"PATH": path}):
+            self.assertEqual(os.path.normcase(module.which_claude()), os.path.normcase(str(self.fake / name)))
+
+    def test_render_cards_korean_has_no_english_reason_codes(self):
+        self.seed()
+        plan = self.plan("coding", "en")
+        code, ko = self.mb("render-cards", "--lang", "ko", data=plan)
+        self.assertEqual(code, 0, ko)
+        for code_text in ("protected", "unclear, kept", "serves coding", "general helper", "stays off", "serves other modes only"):
+            self.assertNotIn(code_text, ko["cards"])
+        self.assertIn("그대로 둡니다", ko["cards"])
+        code, en = self.mb("render-cards", "--lang", "en", data=plan)
+        self.assertIn("unclear, kept", en["cards"])
+
+    def test_render_cards_plan_lang_is_the_fallback(self):
+        self.seed()
+        plan = self.plan("coding", "ko")
+        code, out = self.mb("render-cards", data=plan)
+        self.assertEqual(code, 0, out)
+        self.assertIn("그대로 둡니다", out["cards"])
+
+    def test_render_cards_html_output_is_guarded(self):
+        self.seed()
+        plan = self.plan()
+        code, out = self.mb("render-cards", "--html", str(self.fake / "cards.txt"), data=plan)
+        self.assertEqual(code, 2, out)
+        self.assertFalse((self.fake / "cards.txt").exists())
+        target = self.fake / "real.html"
+        target.write_text("keep me", encoding="utf-8")
+        link = self.fake / "link.html"
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError, AttributeError):
+            link = None
+        if link:
+            code, out = self.mb("render-cards", "--html", str(link), data=plan)
+            self.assertEqual(code, 2, out)
+            self.assertEqual(target.read_text(encoding="utf-8"), "keep me")
+        code, out = self.mb("render-cards", "--html", data=plan)
+        self.assertEqual(code, 0, out)
+        page = Path(out["html"])
+        self.addCleanup(shutil.rmtree, page.parent, True)
+        self.assertTrue(page.parent.name.startswith("workbench-cards-"))
+        self.assertTrue(page.read_text(encoding="utf-8").startswith("<!doctype html>"))
+
+    def test_missing_claude_still_moves_local_items_and_fails_plugins(self):
+        self.seed()
+        plan = self.plan()
+        env = dict(self.env, PLAYBOOK_CLAUDE_BIN=json.dumps([str(self.fake / "missing-bin")]))
+        code, out = self.mb("apply-plan", data=plan, env=env)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("claude" in f["reason"] for f in out["failed"]))
+        self.assertTrue((self.root / "skills-off" / "pdf-maker").is_dir())
+
+    def test_undo_plan_reverses_everything_and_pops(self):
+        self.seed()
+        self.mb("set-mode", "document")
+        self.mb("apply-plan", data=self.plan())
+        (self.root / "skills" / "lint-helper" / "notes.txt").write_text("mine", encoding="utf-8")  # manual edit survives
+        code, out = self.mb("undo-plan")
+        self.assertEqual((code, out["failed"]), (0, []), out)
+        self.assertTrue(out["popped"])
+        self.assertTrue((self.root / "skills" / "pdf-maker").is_dir())
+        self.assertTrue((self.root / "skills-off" / "lint-helper" / "notes.txt").is_file())
+        self.assertTrue((self.root / "agents" / "writer.md").is_file())
+        self.assertTrue(self.state()["docs@mk"]["enabled"])
+        self.assertFalse(self.state()["ts-lsp@mk"]["enabled"])
+        self.assertEqual((self.root / "mode").read_text(encoding="utf-8").strip(), "document")
+        self.assertEqual(self.mb("undo-plan")[1]["status"], "already undone")
+
+    def test_undo_keeps_backup_when_something_fails(self):
+        self.seed()
+        self.mb("apply-plan", data=self.plan())
+        self.item("pdf-maker", "squatter")  # the original place is taken again
+        code, out = self.mb("undo-plan")
+        self.assertEqual(code, 1)
+        self.assertNotIn("popped", out)
+        self.assertIsNotNone(self.mb("status")[1]["current"])
+
+    def test_reset_exec_goes_back_to_baseline_and_stays_undoable(self):
+        self.seed()
+        self.mb("apply-plan", data=self.plan())
+        code, out = self.mb("reset-exec")
+        self.assertEqual((code, out["failed"]), (0, []), out)
+        self.assertTrue((self.root / "skills" / "pdf-maker").is_dir())
+        self.assertTrue((self.root / "skills-off" / "lint-helper").is_dir())
+        self.assertFalse((self.root / "mode").exists())
+        self.assertFalse(self.state()["docs@mk"]["enabled"])  # a reset never re-enables
+        self.assertFalse(self.state()["ts-lsp@mk"]["enabled"])
+        self.assertEqual(self.mb("undo-plan")[0], 0)
+        self.assertTrue(self.state()["ts-lsp@mk"]["enabled"])
+
+    def test_reset_exec_orphans_only_with_flag_and_baseline_message(self):
+        self.item("lonely", "x", folder="skills-off")
+        code, out = self.mb("reset-exec")
+        self.assertEqual(out["orphans"][0]["name"], "lonely")
+        self.assertTrue(out.get("baseline"))
+        self.assertTrue((self.root / "skills-off" / "lonely").is_dir())
+        code, out = self.mb("reset-exec", "--include-orphans")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.root / "skills" / "lonely").is_dir())
+
+    def test_render_cards_maps_plan_to_items(self):
+        self.seed()
+        plan = self.plan()
+        sibling = SCRIPT.parent / "catalog_render.py"
+        stub = self.fake / "stub_dir"
+        if sibling.exists():
+            code, out = self.mb("render-cards", data=plan)
+            self.assertEqual(code, 0, out)
+            return
+        stub.mkdir()
+        copy = stub / "mode_backup.py"
+        copy.write_bytes(SCRIPT.read_bytes())
+        (stub / "catalog_render.py").write_text(
+            "def render_cards(items, lang='en'):\n    return '|'.join(i['status']+':'+i['id'] for i in items)\n"
+            "def render_html(items, lang='en'):\n    return '<html>%d</html>' % len(items)\n", encoding="utf-8")
+        run = lambda *a, data=None: subprocess.run([sys.executable, str(copy), *a, "--claude-dir", str(self.root)],
+                                                   input=json.dumps(data).encode(), capture_output=True, env=self.env)
+        done = run("render-cards", "--html", str(self.fake / "out.html"), data=plan)
+        out = json.loads(done.stdout.decode("utf-8"))
+        self.assertEqual(done.returncode, 0, out)
+        self.assertIn("disable:pdf-maker", out["cards"])
+        self.assertIn("manual:xl@mk", out["cards"])
+        self.assertEqual(out["html"], str(self.fake / "out.html"))
+        self.assertTrue((self.fake / "out.html").read_text(encoding="utf-8").startswith("<html>"))
+
+    def test_render_cards_without_module_is_a_clear_error(self):
+        copy_dir = self.fake / "solo"
+        copy_dir.mkdir()
+        (copy_dir / "mode_backup.py").write_bytes(SCRIPT.read_bytes())
+        done = subprocess.run([sys.executable, str(copy_dir / "mode_backup.py"), "render-cards", "--claude-dir", str(self.root)],
+                              input=b"{}", capture_output=True, env=self.env)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("catalog_render", json.loads(done.stdout.decode("utf-8"))["error"])
+
+    def load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mode_backup_audit", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(SCRIPT.parent))
+        self.addCleanup(sys.path.remove, str(SCRIPT.parent))
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_failed_plugin_toggle_is_not_in_backup(self):
+        self.item("pdf-maker", "Make PDF documents")
+        self.plugins([{"id": "docs@mk", "scope": "user", "enabled": True, "description": "Word tools"}])
+        (self.fake / "fail_always").write_text("1", encoding="utf-8")
+        plan = {"mode": "coding", "auto_disable": [{"kind": "plugin", "id": "docs@mk"},
+                                                    {"kind": "skill", "id": "pdf-maker"}]}
+        code, out = self.mb("apply-plan", data=plan)
+        self.assertEqual(code, 1, out)
+        backup = self.mb("status")[1]["current"]
+        self.assertEqual(backup["plugins"], [])
+        self.assertEqual(len(backup["skillMoves"]), 1)
+
+    def test_keyword_hits_need_a_trailing_boundary(self):
+        mb = self.load()
+        self.assertEqual(mb.hits("ui-slider", "slide"), 0)
+        self.assertEqual(mb.hits("wordpress-sync", "word"), 0)
+        self.assertEqual(mb.hits("testament-reader", "test"), 0)
+        self.assertEqual(mb.hits("make slides", "slide"), 1)
+        self.assertEqual(mb.hits("run tests", "test"), 1)
+        self.assertEqual(mb.hits("엑셀 만들기", "엑셀"), 1)
+
+    def test_stale_plan_is_refused(self):
+        self.item("pdf-maker", "Make PDF documents")
+        self.mb("set-mode", "document")
+        plan = {"mode": "coding", "modeBefore": "research", "auto_disable": [{"kind": "skill", "id": "pdf-maker"}]}
+        code, out = self.mb("apply-plan", data=plan)
+        self.assertEqual(code, 2, out)
+        self.assertIn("plan", out["error"])
+        self.assertTrue((self.root / "skills" / "pdf-maker").is_dir())
+
+    def test_double_apply_is_unchanged_not_conflict(self):
+        self.item("pdf-maker", "Make PDF documents")
+        plan = {"mode": "coding", "auto_disable": [{"kind": "skill", "id": "pdf-maker"}]}
+        self.assertEqual(self.mb("apply-plan", data=plan)[0], 0)
+        code, out = self.mb("apply-plan", data=plan)
+        self.assertEqual((code, out["conflicts"], out["rejected"]), (0, [], []), out)
+        self.assertEqual(out["unchanged_moves"], ["pdf-maker"])
+        self.assertTrue((self.root / "skills-off" / "pdf-maker").is_dir())
+
+    def test_folded_yaml_description_is_read(self):
+        mb = self.load()
+        path = self.root / "skills" / "folded"
+        path.mkdir(parents=True)
+        (path / "SKILL.md").write_text("---\nname: folded\ndescription: >\n  Make slides\n  for talks\n---\n", encoding="utf-8")
+        store = mb.Store(self.root, False) if hasattr(mb, "Store") else None
+        found = [i for i in mb.scan_local(store) if i["id"] == "folded"][0]
+        self.assertEqual(found["description"], "Make slides for talks")

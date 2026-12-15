@@ -68,15 +68,20 @@ python3 install.py --uninstall
 | 훅 | 하는 일 |
 |---|---|
 | 명령 가드 (Bash, PowerShell) | 되돌리기 어려운 명령 전에 묻는다. 승인은 하지 않는다 |
-| 출력 줄이기 (Bash) | 단순한 테스트·빌드·린트 명령을 출력이 짧아지게 고쳐 쓴다. 원래 명령이 내 allow 규칙으로 이미 허용되고, deny·ask 규칙에 걸리지 않고, 조직 관리 정책이 감지되지 않을 때만 "allow"로 답한다 |
-| 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기(로그·데이터 파일은 더 엄격)와 의존성 폴더 전체 검색을 막고, 중복 읽기는 한 번, 반복이 심한 파일은 limit을 주기 전까지 막고, Grep 출력을 제한한다 |
-| 문법 검사 (편집 뒤) | 고친 Python, JSON, Markdown 파일을 검사해 오류를 알린다. `PLAYBOOK_DISABLED_HOOKS=fastcheck`로 끈다 |
+| 편집 가드 (편집 도구) | 수정 범위를 정하지 않으면 조용하다. 정하면 범위 밖 수정을 거부한다([13](docs/ko/13-install.md)) |
+| 출력 줄이기 (Bash) | 단순한 테스트·빌드·린트 명령과, 범위를 정하지 않은 `git log`, `git diff`, `git show`, `docker logs`, `docker compose logs`, `kubectl logs`(이들은 확인창이 새로 뜨지 않을 때만)를 출력이 짧아지게 고쳐 쓴다. 원래 명령이 내 allow 규칙으로 이미 허용되고, deny·ask 규칙에 걸리지 않고, 조직 관리 정책이 감지되지 않을 때만 "allow"로 답한다 |
+| 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기(로그·데이터 파일은 더 엄격)와 의존성 폴더 전체 검색을 막고, 중복 읽기는 한 번, 반복이 심하거나 무작위처럼 보이거나 줄이 아주 긴(base64, 압축 번들) 파일은 limit을 주기 전까지 막고, Grep 출력을 제한한다 |
+| 문법 검사 (편집 뒤) | 고친 Python, JSON, Markdown, TOML(Python 3.11+), XML(`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) 파일을 검사해 오류를 알린다. `PLAYBOOK_DISABLED_HOOKS=fastcheck`로 끈다 |
+| 오케스트레이터 가드 (편집 전) | 위험 경로(auth, payment, migration, deploy 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, `PLAN.md`·승인·오케스트레이터 실행이 없으면 세션당 한 번 거절한다. 테스트와 `PLAN.md`는 제외. `PLAYBOOK_DISABLED_HOOKS=orchestrate`로 끈다 |
+| 라우터 (요청마다) | 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하고, 다른 작업 모드에 맞는 요청이면 한 번 알린다. 슬래시 명령과 일반 요청에는 조용하다. `router`로 끈다 |
+| 디스패처 (`playbook_dispatch.py`) | 한 이벤트의 훅을 파이썬 프로세스 하나로 실행한다(pre-bash 2→1, pre-edit 2→1, user-prompt 3→1, session-start 2→1). 각 훅은 단독으로도 동작하고 `PLAYBOOK_DISABLED_HOOKS`는 그대로다. 기존 항목과 디스패처 항목이 함께 돌면 `tools/doctor.py`가 경고한다 |
 | 세션·입력·압축·실패 알림 | 작업 규칙, 모호한 요청 확인, 컨텍스트 크기, 진행 파일, 반복 실패를 Claude의 컨텍스트에 짧게 덧붙인다 |
 
-- **가드가 함께 묻는 고위험 명령:** DB 클라이언트에 보내는 파괴적 SQL, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, 배포 명령(`vercel --prod`, `kubectl apply`, `helm upgrade` 등), DB 초기화, 패키지 공개, 비밀 키 파일 읽기, 환경 변수 덤프. 파일에서 읽는 SQL과 인터프리터가 실행하는 코드는 보지 못한다.
-- **읽는 것:** 세션 로그, Claude 설정 파일(allow 규칙과 작업 규칙 확인), 프로젝트 진행 파일. 훅은 아무것도 밖으로 보내지 않는다.
-- **쓰는 것:** `~/.claude`의 작은 상태 파일, 임시 폴더의 비공개 로그(테스트 전체 출력).
+- **가드가 함께 묻는 고위험 명령:** DB 클라이언트에 보내는 파괴적 SQL, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, 배포 명령(`vercel --prod`, `kubectl apply`, `helm upgrade` 등), DB 초기화, 패키지 공개, 비밀 키 파일 읽기, 환경 변수 덤프, 비밀 변수 출력(`echo $API_TOKEN`), `kubectl drain`/`cordon`, 재귀 `gsutil rm`. 파일에서 읽는 SQL과 인터프리터가 실행하는 코드는 보지 못한다.
+- **읽는 것:** 세션 로그, Claude 설정 파일(allow 규칙과 작업 규칙 확인), 프로젝트 진행 파일, `.claude/pitfalls.md`(Claude Code에서 신뢰한 폴더에서만), `.claude/edit-scope.json`. 훅은 아무것도 밖으로 보내지 않는다.
+- **쓰는 것:** `~/.claude`의 작은 상태 파일(14일 뒤 삭제), 임시 폴더의 비공개 로그(테스트 전체 출력).
 - **네트워크:** `/hf-models`나 에이전트를 쓸 때만. `curl`로 Hugging Face 공개 API 검색, Claude Code 자체 도구와 권한으로 웹 페이지 읽기.
+- **알려진 한계:** Bash로 쓰는 파일은 편집 훅을 우회한다. Claude가 직접 쓴 `PLAN.md`도 계획으로 인정된다. 압축 뒤 진행 파일은 신뢰한 프로젝트에만 넣는다.
 - **끄기:** `PLAYBOOK_DISABLED_HOOKS`(예: `trim`)를 설정하거나 플러그인을 제거한다.
 - **보안 경계가 아니다:** 가드는 실수를 잡는 장치라 바꿔 쓴 명령은 지나갈 수 있다. 권한 규칙과 샌드박스를 켜 둔다([04](docs/ko/04-permissions-sandbox.md)).
 
@@ -110,7 +115,7 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | [docs/ko](docs/ko), [docs/en](docs/en) | 가이드, 한국어와 영어 |
 | [tests/](tests) | 위 전부의 단위 테스트 |
 
-토큰이 어디에 쓰이는지 보기(읽기 전용): `python3 tools/diagnose.py --days 7`. 설정 상태 점검(읽기 전용, 실패가 있으면 종료 코드 1): `python3 tools/doctor.py`. `templates/basic/.claude`의 에이전트·스킬을 고친 뒤: `python3 tools/sync_copies.py --apply`.
+토큰이 어디에 쓰이는지 보기(읽기 전용): `python3 tools/diagnose.py --days 7`. 반복되는 실패로 `.claude/pitfalls.md` 초안 만들기(횟수만 담는다. 세션 훅이 신뢰한 폴더에서 이 파일을 1,500자까지 넣는다. `--project DIR`(기본은 `--out`이 든 저장소) 안에서 돈 세션만 세고, `--all-projects`는 전부 센다): `python3 tools/pitfalls.py`. 설정 상태 점검(읽기 전용, 실패가 있으면 종료 코드 1): `python3 tools/doctor.py`. `templates/basic/.claude`의 에이전트·스킬을 고친 뒤: `python3 tools/sync_copies.py --apply`.
 
 ## 이럴 때 이 문서
 | 문제 | 읽을 것 |

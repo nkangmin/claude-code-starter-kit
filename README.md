@@ -68,15 +68,20 @@ Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run l
 | Hook | What it does |
 |---|---|
 | Command guard (Bash, PowerShell) | Asks before commands that are hard to undo; never approves |
-| Output trim (Bash) | Rewrites a plain test, build or lint command to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no organization policy is detected |
-| Read guard (Read, Grep, Glob) | Refuses whole reads of large files (stricter for logs and data files) and match-all searches over dependency folders; refuses a duplicate or highly repetitive read once or until given a limit; caps Grep output |
-| Syntax check (after edits) | Checks the edited Python, JSON or Markdown file and reports the error; off with `PLAYBOOK_DISABLED_HOOKS=fastcheck` |
+| Edit guard (edit tools) | Silent unless you set a scope; then denies edits outside it ([13](docs/en/13-install.md)) |
+| Output trim (Bash) | Rewrites a plain test, build or lint command, or an unbounded `git log`, `git diff`, `git show`, `docker logs`, `docker compose logs` or `kubectl logs` (these only when no new prompt would appear), to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no organization policy is detected |
+| Read guard (Read, Grep, Glob) | Refuses whole reads of large files (stricter for logs and data files) and match-all searches over dependency folders; refuses a duplicate read once, and a highly repetitive, random-looking or long-line (base64, minified) file until given a limit; caps Grep output |
+| Syntax check (after edits) | Checks the edited Python, JSON, Markdown, TOML (Python 3.11+) or XML (`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) file and reports the error; off with `PLAYBOOK_DISABLED_HOOKS=fastcheck` |
+| Orchestrate guard (before edits) | Denies once per session an edit to a high-risk path (auth, payment, migration, deploy and similar) or the 3rd code file in a turn when there is no `PLAN.md`, approval or orchestrator run; tests and `PLAN.md` are exempt; off with `PLAYBOOK_DISABLED_HOOKS=orchestrate` |
+| Router (on each prompt) | Points plain-language prompts at `/idea`, `/fix`, `/check`, `/hf-models` or `chief-orchestrator`, and once notes a prompt that fits another work mode; silent for slash commands and normal prompts; off with `router` |
+| Dispatcher (`playbook_dispatch.py`) | Runs the hooks of one event in one Python process (pre-bash 2 to 1, pre-edit 2 to 1, user-prompt 3 to 1, session-start 2 to 1); each hook still works alone and `PLAYBOOK_DISABLED_HOOKS` is unchanged; `tools/doctor.py` warns if legacy and dispatcher entries both run |
 | Session, prompt, compaction and failure notes | Add short text to Claude's context: working rules, vague-request check, context size, progress file, repeated failures |
 
-- **High-risk commands the guard also asks about:** destructive SQL sent to a database client, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, deploy commands (`vercel --prod`, `kubectl apply`, `helm upgrade` and similar), database resets, package publishing, secret-key file reads and environment dumps. It does not see SQL read from files or code run by an interpreter.
-- **Reads:** the session log, your Claude settings files (for the allow rules and working rules) and the project's progress file. Nothing is sent anywhere by the hooks.
-- **Writes:** small state files in `~/.claude`, and full test output in a private log in the temp folder.
+- **High-risk commands the guard also asks about:** destructive SQL sent to a database client, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, deploy commands (`vercel --prod`, `kubectl apply`, `helm upgrade` and similar), database resets, package publishing, secret-key file reads, environment dumps, printing a secret variable (`echo $API_TOKEN`), `kubectl drain`/`cordon` and recursive `gsutil rm`. It does not see SQL read from files or code run by an interpreter.
+- **Reads:** the session log, your Claude settings files (for the allow rules and working rules) the project's progress file, `.claude/pitfalls.md` (only in a folder you trusted in Claude Code) and `.claude/edit-scope.json`. Nothing is sent anywhere by the hooks.
+- **Writes:** small state files in `~/.claude` (deleted after 14 days), and full test output in a private log in the temp folder.
 - **Network:** only if you use `/hf-models` or the agents: public Hugging Face API searches with `curl`, and web pages through Claude Code's own tools and permissions.
+- **Known limits:** Bash writes bypass the edit hooks; a `PLAN.md` that Claude writes itself counts as a plan; the progress file after compaction is added only for trusted projects.
 - **Turn off:** set `PLAYBOOK_DISABLED_HOOKS` (for example `trim`), or uninstall the plugin.
 - **Not a security boundary:** the guard catches mistakes; a rewritten command can get past it. Keep permission rules and the sandbox on ([04](docs/en/04-permissions-sandbox.md)).
 
@@ -110,7 +115,7 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 | [docs/en](docs/en), [docs/ko](docs/ko) | The guide, in English and Korean |
 | [tests/](tests) | Unit tests for all of the above |
 
-Check where tokens go (read-only): `python3 tools/diagnose.py --days 7`. Check the setup's health (read-only; exit 1 on a failure): `python3 tools/doctor.py`. After editing agents or skills in `templates/basic/.claude`: `python3 tools/sync_copies.py --apply`.
+Check where tokens go (read-only): `python3 tools/diagnose.py --days 7`. Draft a `.claude/pitfalls.md` from recurring failures (counts only; the session hook adds that file in a trusted folder, at most 1,500 characters; only sessions run inside `--project DIR` count, default the repository holding `--out`, or all with `--all-projects`): `python3 tools/pitfalls.py`. Check the setup's health (read-only; exit 1 on a failure): `python3 tools/doctor.py`. After editing agents or skills in `templates/basic/.claude`: `python3 tools/sync_copies.py --apply`.
 
 ## Find what you need
 | Problem | Read |

@@ -32,5 +32,10 @@ Claude Code와 Python 3, git이 필요하다. Windows는 [Git for Windows](https
 ## 설명을 쉽게 받고 싶다면
 `/start`를 실행하면 코치 모드가 켜져, 변경할 때마다 "무엇을 바꿨고, 어떻게 확인하고, 다음에 뭘 할지"를 쉬운 말로 붙인다(토큰을 조금 더 쓴다). 새 세션에서도 유지되며 `/start off`(플러그인은 `/starter-kit:start off`)로 끈다. 환경 변수 `PLAYBOOK_COACH=1` 또는 `0`은 저장된 설정보다 우선한다.
 
+## 일상어로 말하기
+플러그인을 쓰면 명령 이름을 몰라도 된다. "앱을 만들고 싶어", "이 테스트가 실패해" 같은 요청에는 `/idea`나 `/fix`를 안내하는 한 줄이 붙는다(`/check`, `/hf-models`, 결제·로그인·마이그레이션 작업이면 chief-orchestrator도). 슬래시 명령과 일반 요청에는 아무것도 붙지 않는다. 위험한 수정(auth, payment, migration, deploy)이나 한 턴의 세 번째 코드 파일 앞에서는 Claude가 한 번 멈추고 먼저 계획하자고 묻는다. 진행하려면 승인("네")하거나 `PLAN.md`를 쓴다([22](22-orchestrator.md)). 작업 모드를 그림으로 보려면 `python tools/catalog_view.py --html cards.html --lang ko --open`으로 카드 페이지를 만든다(네트워크 없음). 설치와 켠 플러그인은 새 세션부터 적용되고, 로그인(OAuth)과 claude.ai 웹 토글은 직접 해야 한다.
+
+카탈로그 팁: `python tools/catalog_view.py --html --open`은 실제 상태(켜진/꺼진 스킬·에이전트, 현재 모드)를 필터 칩과 상세 설명이 있는 페이지로 보여 준다. `python tools/catalog_view.py --demo`는 샘플 상태를, `python tools/catalog_view.py --mode coding`은 전환 미리보기를 보여 준다. `plan-mode`는 `--out`이나 `--save-plan`을 줄 때만 계획 파일을 쓰며 프로젝트 안에는 쓰지 않는다.
+
 ## 한계
 가드와 확인 절차는 실수를 줄이는 장치이지 보안 경계가 아니다([4](04-permissions-sandbox.md), [11](11-hook-guard.md)).
