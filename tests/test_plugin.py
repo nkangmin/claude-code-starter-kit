@@ -46,7 +46,7 @@ class Structure(unittest.TestCase):
         for base in (SETUP, TEMPLATE):
             found = {p.relative_to(base).as_posix() for folder in ("agents", "skills")
                      for p in (base / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
-            self.assertEqual(found, set(install.TEAM), base)
+            self.assertEqual(found, set(install.TEAM + install.MODES), base)
 
     def test_agents_have_model_turn_limit_and_reply_limit(self):
         for path in (SETUP / "agents").glob("*.md"):

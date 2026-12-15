@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the playbook's user-wide Claude Code setup. Standard library only.
+"""claude-code-workbench: install the user-wide Claude Code setup. Standard library only.
 
   (Windows: use "py" instead of "python3")
 
@@ -10,6 +10,7 @@
   python3 install.py --uninstall     remove what this installer added
   python3 install.py --check         report where the installed copy differs from this repo
   python3 install.py --apply --agents  also add the task-sized team (agents) and /orchestrate, /start, ... skills
+  python3 install.py --apply --modes   also install /coding /document /research /data /mode-undo /mode-reset
   --lang ko   Korean CLAUDE.md rules      --claude-dir DIR   default ~/.claude
 
 Existing values are never overwritten: only missing keys and list items are added.
@@ -44,14 +45,17 @@ STOP = ("Stop", None, None, HOOKS[4])
 TEAM_SOURCE = Path(__file__).resolve().parent / "templates" / "basic" / ".claude"
 TEAM = (["agents/%s.md" % n for n in ("chief-orchestrator", "scout", "architect", "implementer", "debugger",
                                        "reviewer", "web-reader", "guide")]
-        + ["skills/%s/SKILL.md" % n for n in ("orchestrate", "start", "safe-ask", "handoff", "kit-init", "hf-models")]
+        + ["skills/%s/SKILL.md" % n for n in ("orchestrate", "start", "safe-ask", "handoff", "kit-init", "hf-models", "fix", "check", "idea")]
         + ["skills/start/scan.py"])
+# --modes: work-mode switches with undo
+MODES = (["skills/%s/SKILL.md" % n for n in ("coding", "document", "research", "data", "mode-undo", "mode-reset")]
+         + ["skills/mode-undo/mode_backup.py", "skills/mode-undo/SWITCH.md"])
 RETIRED = ["agents/searcher.md", "skills/team/SKILL.md"]  # replaced by scout and orchestrate
 
 
 def installed_path(root, key):
     """Manifest file keys: a bare hook name, or a path relative to ~/.claude. Other keys give None."""
-    if key in TEAM or key in RETIRED:
+    if key in TEAM or key in MODES or key in RETIRED:
         return root / key
     return root / "hooks" / key if key in HOOKS else None
 WINDOWS = os.name == "nt"
@@ -252,7 +256,7 @@ def check(root, settings, record, md):
         elif digest(target) != digest(SOURCE / "hooks" / name):
             problems.append("hooks/%s differs from the repo" % name)
     for key in record["files"]:
-        if key in TEAM:
+        if key in TEAM or key in MODES:
             target = root / key
             if not target.exists():
                 problems.append("%s is missing" % key)
@@ -286,7 +290,8 @@ def main(argv=None):
     ap.add_argument("--lean", action="store_true")
     ap.add_argument("--stop-gate", action="store_true")
     ap.add_argument("--agents", action="store_true",
-                    help="also install the orchestrator team (agents) and the /orchestrate, /start, /safe-ask, /handoff skills")
+                    help="also install the orchestrator team (agents) and the /orchestrate, /start, /safe-ask, /handoff, /fix, /check, /idea skills")
+    ap.add_argument("--modes", action="store_true", help="also install the work-mode skills (/coding ... /mode-reset)")
     ap.add_argument("--lang", choices=["en", "ko"], default="en")
     ap.add_argument("--claude-dir", default=os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     args = ap.parse_args(argv)
@@ -327,6 +332,10 @@ def main(argv=None):
                 if "/skills/" in "/" + name and not any(path.parent.iterdir()):
                     path.parent.rmdir()
         manifest_path.unlink()
+        if any((root / name).exists() and any((root / name).iterdir()) for name in ("skills-off", "mode-backup.history")) \
+                or (root / "mode-backup.json").exists():
+            print("Mode switches left records (mode-backup*) or turned-off skills in skills-off/. Move those skills back"
+                  " to skills/ by hand, or reinstall with --modes and run /mode-reset.")
         print("Removed what the installer added. Values you changed afterwards were left alone.")
         return 0
 
@@ -338,6 +347,8 @@ def main(argv=None):
     files = [(name, SOURCE / "hooks" / name) for name in HOOKS]
     team = args.agents or any(key in record["files"] for key in TEAM + RETIRED)
     files += [(key, TEAM_SOURCE / key) for key in TEAM if team]
+    modes = args.modes or any(key in record["files"] for key in MODES)
+    files += [(key, TEAM_SOURCE / key) for key in MODES if modes]
     for name, source in files:
         target = installed_path(root, name)
         if target.exists() and digest(target) != digest(source) and digest(target) != record["files"].get(name):

@@ -1,4 +1,4 @@
-# Claude Code Starter Kit
+# Claude Code Workbench
 
 [English](README.md) | **한국어**
 
@@ -28,10 +28,10 @@ flowchart LR
 Python 3, git, Claude Code([설치 안내](https://code.claude.com/docs/en/setup))가 필요하다. Windows에서는 `python3` 대신 `py`를 입력한다.
 
 ```bash
-git clone https://github.com/nkangmin/claude-code-starter-kit
+git clone https://github.com/nkangmin/claude-code-workbench
 ```
 ```bash
-cd claude-code-starter-kit
+cd claude-code-workbench
 ```
 미리보기(아무것도 쓰지 않음):
 ```bash
@@ -50,12 +50,14 @@ python3 install.py --uninstall
 ```
 설치 전에 [무엇이 바뀌는지](docs/ko/13-install.md) 읽는다.
 
+**작업 모드** (선택, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research`, `/data`는 그 작업에 필요 없는 플러그인과 스킬을 끈다. 계획을 보여 주고 한 번 확인받으며, 아무것도 제거(uninstall)하지 않는다. 기본은 내장 프리셋이고 `--refresh`를 붙일 때만 웹을 검색한다. `/mode-undo`는 마지막 전환을 되돌리고, `/mode-reset`은 첫 전환 전 상태로 돌아가며, `--dry-run`은 아무것도 쓰지 않는다. 현재 모드는 `~/.claude/mode`에 남고, 문서·리서치·데이터 모드에서는 플러그인의 세션 훅이 코딩 외 규칙만 넣는다.
+
 **플러그인으로 설치** (macOS, Linux, Git Bash가 있는 Windows. `install.py`와 같이 쓰지 않는다). 훅, 핵심 규칙, 에이전트, 스킬이 들어온다:
 ```text
-/plugin marketplace add nkangmin/claude-code-starter-kit
+/plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-starter-kit
+/plugin install starter-kit@claude-code-workbench
 ```
 
 ### 플러그인이 실행하는 것과 한계
@@ -96,12 +98,15 @@ git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자
 | 폴더 | 내용 |
 |---|---|
 | [setup/](setup) | `install.py`가 `~/.claude`에 넣는 것: 규칙(`CLAUDE.en.md`, `CLAUDE.ko.md`)과 [훅](setup/hooks). 플러그인 루트이기도 하다(에이전트·스킬은 templates/basic의 복사본, 테스트가 같은지 확인) |
-| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 최고조율·탐색·설계·구현·디버깅·리뷰·웹 읽기·안내 에이전트([22](docs/ko/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기) 스킬 |
+| [templates/basic](templates/basic) | 아무 프로젝트: 짧은 `CLAUDE.md`, 안전한 `settings.json`, 최고조율·탐색·설계·구현·디버깅·리뷰·웹 읽기·안내 에이전트([22](docs/ko/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff`, `/kit-init`(실제로 돌려 본 명령으로 짧은 CLAUDE.md를 씀), `/hf-models`(Hugging Face 모델 찾기, 비교, 불러오기), `/idea`(아이디어를 작은 계획으로), `/fix`(오류를 고치고 확인), `/check`(저장 전 변경 검토) 스킬 |
 | [templates/agent-pipeline](templates/agent-pipeline) | 멀티에이전트 파이프라인: 역할 에이전트, 코드 거부권, JSON 인계, 무인 실행 |
-| [tools/](tools) | 측정과 확인: 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 문서 검사 |
+| [templates/high-risk](templates/high-risk) | 돈·주문·마이그레이션·배포: 기본은 모의 실행, 확인 문구 입력, 코드로 강제하는 한도 |
+| [tools/](tools) | 측정과 확인: 진단, 토큰 보고, 가드 재생, 세션 재생, 평가 실행기, 복사본 동기화, 문서 검사 |
 | [evals/](evals) | 설정 비교용, 숨긴 테스트가 있는 작은 코딩 과제 9개(어려운 것 5개)와 온보딩·L1·L2·L3 [시나리오](evals/README.md) 5개 |
 | [docs/ko](docs/ko), [docs/en](docs/en) | 가이드, 한국어와 영어 |
 | [tests/](tests) | 위 전부의 단위 테스트 |
+
+토큰이 어디에 쓰이는지 보기(읽기 전용): `python3 tools/diagnose.py --days 7`. `templates/basic/.claude`의 에이전트·스킬을 고친 뒤: `python3 tools/sync_copies.py --apply`.
 
 ## 이럴 때 이 문서
 | 문제 | 읽을 것 |

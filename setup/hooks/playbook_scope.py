@@ -20,7 +20,7 @@ ALL = r"(?:(?<![가-힣])(?:싹\s*)?다(?=\s|고|바꿔|수정|정리|개선|해
 FILLER = r"(?:(?:이거|이것|이\s|그냥|제발|좀|내|우리|왜|이게|지금|더)\s*)*"
 KOREAN = (
     ALL + r".{0,12}?" + ACT
-    + r"|^" + FILLER + r"(?:(?:코드|프로젝트|앱|사이트|웹사이트|프로그램|버그|에러|오류|문제)(?:들)?(?:을|를|점)?\s*)(?:좀\s*)?" + ACT
+    + r"|^" + FILLER + r"(?:(?:코드|프로젝트|앱|사이트|웹사이트|프로그램|버그|에러|오류|문제|디자인)(?:들)?(?:을|를|점)?\s*)(?:좀\s*)?" + ACT
     + r"|^" + FILLER + r"(?:리팩토링|리팩터링|리팩|최적화|개선|정리)\s*(?:좀\s*)?(?:해|하자|부탁)(?![도서야])"
     + r"|^" + FILLER + r"(?:안\s*(?:돼|되|됨|돌아|작동)[가-힣]{0,3}|작동\s*(?:이\s*)?안\s*[가-힣]{1,3}|에러\s*(?:나|남|남아)[가-힣]{0,2}|이상해[가-힣]?)"
     r"[\s.,?!~ㅠㅜ]*(?:좀\s*)?" + ACT
@@ -45,6 +45,7 @@ ENGLISH = (
     r"|(?<!\bin )(?<!\bon )(?<!\bof )(?<!\bfor )(?:the|this|my|our) (?:code(?:\s?base)?|project|app|repo|site|website)" + END + r")\b"
     r"|" + LEAD + r"(?:refactor|clean(?:\s|-)?up|improve|optimi[sz]e|polish|tidy(?: up)?) (?:it|this|that|things)"
     r"(?: up)?(?: please)?[\s.!?]*$"
+    r"|" + LEAD + r"(?:improve|optimi[sz]e) (?:the )?(?:performance|speed|design|ui)(?: please)?[\s.!?]*$"
     r"|\bmake (?:it|this|everything|(?:the|my|this) (?:code|app|project|site|website)) (?:(?:more )?production[- ]ready"
     r"|(?:better|work|perfect|clean(?:er)?|nicer|faster)" + END + r")"
     r"|^(?:why )?(?:(?:it|this|the app|something) (?:is )?(?:doesn'?t work|isn'?t working|not working|broken)|nothing works)"

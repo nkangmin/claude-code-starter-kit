@@ -1,0 +1,156 @@
+"""tools/diagnose.py on synthetic logs: counting, dedupe, privacy, broken input."""
+import contextlib
+import datetime
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import diagnose  # noqa: E402
+
+NOW = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+SECRET = "SECRET-TEXT"
+
+
+def line(kind, content, uid, stamp=NOW, **extra):
+    return dict({"type": kind, "uuid": uid, "timestamp": stamp, "message": {"content": content}}, **extra)
+
+
+def call(uid, name, tool_input):
+    return line("assistant", [{"type": "tool_use", "id": uid, "name": name, "input": tool_input}], "a" + uid)
+
+
+def result(uid, text, error=False):
+    return line("user", [{"type": "tool_result", "tool_use_id": uid, "content": text, "is_error": error}], "r" + uid)
+
+
+def reply(uid, mid, output, read=250_000, stamp=NOW):
+    row = line("assistant", [{"type": "text", "text": SECRET}], uid, stamp)
+    row["message"].update(id=mid, usage={"input_tokens": 10, "cache_creation_input_tokens": 20,
+                                         "cache_read_input_tokens": read, "output_tokens": output})
+    return row
+
+
+def hook(uid, script, out, kind="hook_success"):
+    return {"type": "attachment", "uuid": "h" + uid, "timestamp": NOW, "attachment": {
+        "type": kind, "toolUseID": uid, "command": "python3 " + script,
+        "stdout": json.dumps({"hookSpecificOutput": out}), "content": ""}}
+
+
+def session():
+    rows = [line("user", SECRET + " please", "u1"), reply("m1a", "m1", 5), reply("m1b", "m1", 40),
+            call("read", "Read", {"file_path": "C:\\Users\\someone\\private\\big.py"}), result("read", "x" * 30000),
+            call("web", "WebFetch", {"url": SECRET}), result("web", SECRET * 1000),
+            call("write", "Write", {"file_path": "/home/someone/a.py", "content": "y" * 25000}), result("write", "ok")]
+    for n in range(3):
+        rows += [call("f%d" % n, "Bash", {"command": "false " + SECRET}), result("f%d" % n, SECRET, True)]
+    rows += [call("rm", "Bash", {"command": "rm -rf " + SECRET}), result("rm", "ok"),
+             hook("rm", "playbook_guard.py", {"permissionDecision": "ask", "permissionDecisionReason":
+                                              "Playbook guard: recursive delete. " + SECRET}),
+             hook("g", "playbook_read_guard.py", {"updatedInput": {"pattern": SECRET}}),
+             call("deny", "Read", {"file_path": "/x/y"}),
+             result("deny", "Playbook read guard: /x/y is 40 KB", True),
+             {"type": "system", "subtype": "compact_boundary", "uuid": "c1", "timestamp": NOW,
+              "compactMetadata": {"trigger": "auto", "preTokens": 180000}}]
+    return rows
+
+
+class Diagnose(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, rows):
+        path = os.path.join(self.tmp.name, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join((r if isinstance(r, str) else json.dumps(r)) + "\n" for r in rows))
+
+    def run_tool(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(diagnose.main(["--root", self.tmp.name] + list(args)), 0)
+        return out.getvalue()
+
+    def test_sections(self):
+        self.write("p/s.jsonl", session())
+        data = json.loads(self.run_tool("--json"))
+        tokens = data["tokens"]
+        self.assertEqual((tokens["calls"], tokens["output"], tokens["input"], tokens["calls_over_200k"]), (1, 40, 10, 1))
+        leaks = {x["source"]: x for x in data["leaks"]}
+        self.assertEqual(leaks["large un-ranged Read"]["cut"], 28000)
+        self.assertEqual(leaks["large un-ranged Read"]["top_files"], ["big.py"])
+        self.assertEqual(leaks["bulky WebFetch result"]["count"], 1)
+        self.assertEqual(leaks["oversized Write input"]["chars"], 25000)
+        self.assertEqual(leaks["Bash failure streak"]["failed_calls"], 3)
+        self.assertEqual([x["chars"] for x in data["leaks"]], sorted((x["chars"] for x in data["leaks"]), reverse=True))
+        hooks = data["hooks"]
+        self.assertEqual(hooks["guard"]["asks_by_reason"], {"recursive delete": 1})
+        self.assertEqual(hooks["guard"]["asks_estimated"], 1)
+        self.assertEqual(hooks["read_guard"]["denies_recorded"], 1)
+        self.assertEqual(hooks["read_guard"]["grep_caps_recorded"], 1)
+        self.assertEqual(hooks["nudge"]["triggers_estimated"], 1)
+        self.assertEqual(hooks["compactions"]["by_trigger"], {"auto": 1})
+        self.assertTrue(data["recommendations"])
+
+    def test_privacy(self):
+        self.write("p/s.jsonl", session())
+        for out in (self.run_tool(), self.run_tool("--json")):
+            for private in (SECRET, "someone", "private", self.tmp.name):
+                self.assertNotIn(private, out)
+
+    def test_copied_lines_and_subagents(self):
+        self.write("p/s.jsonl", session())
+        self.write("p/resumed.jsonl", session())  # same uuids and ids
+        self.write("p/s/subagents/agent.jsonl", [
+            reply("sm", "m2", 7, read=1), line("assistant", [
+                {"type": "tool_use", "id": "sr", "name": "Read", "input": {"file_path": "z.py"}}], "sa"),
+            line("user", [{"type": "tool_result", "tool_use_id": "sr", "content": "z" * 30000}], "sb")])
+        data = json.loads(self.run_tool("--json"))
+        self.assertEqual((data["tokens"]["calls"], data["tokens"]["subagent_calls"]), (2, 1))
+        leaks = {x["source"]: x["count"] for x in data["leaks"]}
+        self.assertEqual((leaks["large un-ranged Read"], leaks["Bash failure streak"]), (1, 1))
+        self.assertEqual(data["hooks"]["guard"]["asks_recorded"], 1)
+
+    def test_days(self):
+        self.write("p/s.jsonl", [reply("old", "old", 9, stamp="2000-01-01T00:00:00Z"), reply("new", "new", 1)])
+        self.assertEqual(json.loads(self.run_tool("--json", "--days", "7"))["tokens"]["output"], 1)
+        self.assertEqual(json.loads(self.run_tool("--json"))["tokens"]["output"], 10)
+
+    def test_broken_and_unknown_shapes(self):
+        self.write("p/s.jsonl", [
+            "{not json", "[1, 2]", '"text"', "", {"type": "user", "message": "str"},
+            {"type": "assistant", "message": {"content": 5, "usage": {"input_tokens": "many"}}},
+            {"type": "user", "message": {"content": [1, {"type": "text", "text": 3}]}},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": [1], "name": 2, "input": 3}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": {}, "content": [4]}]}},
+            {"type": "attachment", "attachment": {"type": "hook_success", "stdout": "[1]"}},
+            {"type": "system", "subtype": "compact_boundary", "compactMetadata": "x", "timestamp": 5}])
+        data = json.loads(self.run_tool("--json", "--days", "7"))
+        self.assertEqual(data["tokens"]["calls"], 0)
+        self.assertEqual(data["hooks"]["compactions"]["recorded"], 1)
+
+    def test_empty_folder_guesses_nothing(self):
+        out = self.run_tool()
+        self.assertIn("not measurable", out)
+        self.assertIn("none found", out)
+
+    def test_recommended_names_exist(self):
+        def read(*parts):
+            with open(os.path.join(REPO, *parts), encoding="utf-8") as f:
+                return f.read()
+
+        install = read("install.py")
+        self.assertIn("autoCompactWindow", install)
+        self.assertIn('"--lean"', install)
+        self.assertIn("PLAYBOOK_CONTEXT_FIRST", read("setup", "hooks", "playbook_context.py"))
+        for agent in ("web-reader", "scout", "debugger", "implementer"):
+            self.assertTrue(os.path.isfile(os.path.join(REPO, "setup", "agents", agent + ".md")), agent)
+
+
+if __name__ == "__main__":
+    unittest.main()

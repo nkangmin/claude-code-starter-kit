@@ -152,6 +152,12 @@ class Tracked(Temp):
 
 
 class Vague(unittest.TestCase):
+    def test_bare_quality_requests(self):
+        for prompt in ("improve performance", "please optimize the UI", "디자인 좀 바꿔줘"):
+            self.assertTrue(playbook_scope.vague(prompt), prompt)
+        for prompt in ("improve performance of the login query", "디자인 색을 파란색으로 바꿔", "how to improve performance"):
+            self.assertFalse(playbook_scope.vague(prompt), prompt)
+
     def test_new_vague_requests(self):
         for prompt in ("이거 좀 손봐줘", "여기 고쳐 주세요", "이 부분 정리해줘", "여기에 로그인 기능 추가해줘",
                        "이 앱에 다크 모드 넣어줘", "결제 기능 추가해 주세요", "기능 좀 추가해줘", "fix this",

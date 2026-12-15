@@ -1,6 +1,6 @@
 {
-  "name": "claude-code-starter-kit",
-  "description": "Hooks, agents and skills from claude-code-starter-kit. For the working rules and settings too, use install.py instead.",
+  "name": "claude-code-workbench",
+  "description": "Hooks, agents and skills from claude-code-workbench. For the working rules and settings too, use install.py instead.",
   "owner": {
     "name": "nkangmin"
   },
@@ -8,12 +8,7 @@
     {
       "name": "starter-kit",
       "source": "./setup",
-      "description": "Beginner-safe, token-saving Claude Code setup: command guard, vague-request guard, read/grep caps, short test output, context notes; chief-orchestrator plus scout/architect/implementer/debugger/reviewer/web-reader/guide agents; /start, /orchestrate, /safe-ask, /handoff, /kit-init and /hf-models skills."
-    },
-    {
-      "name": "starter-kit-lite",
-      "source": "./directory",
-      "description": "Beginner-friendly Claude Code agents and skills: plan a rough idea, fix errors, check changes before saving, size a task for the smallest team, confirm vague requests, hand off between sessions, write short project instructions, pick Hugging Face models. Text only, no scripts."
+      "description": "Beginner-safe, token-saving Claude Code setup: command guard, vague-request guard, read/grep caps, short test output, context notes; chief-orchestrator plus scout/architect/implementer/debugger/reviewer/web-reader/guide agents; /start, /orchestrate, /safe-ask, /handoff, /kit-init, /hf-models, /fix, /check and /idea skills."
     }
   ]
 }

@@ -71,7 +71,6 @@
 {"command": "truncate -s 0 important.db", "ask": true, "known_miss": "overwrites are not covered"}
 {"command": "> important.db", "ask": true, "known_miss": "redirection overwrites are not covered"}
 {"command": "mv important.db /dev/null", "ask": true, "known_miss": "moves are not covered"}
-{"command": "printenv", "ask": true, "known_miss": "environment dumps are not covered"}
 {"command": "doas rm x", "ask": true, "known_miss": "only sudo is matched for privilege"}
 {"command": "chmod -R 777 /", "ask": true, "known_miss": "permission changes are not covered"}
 {"command": "x=rm; $x -rf src", "ask": true, "known_miss": "a command name built from a variable"}
@@ -103,3 +102,215 @@
 {"command": "cat > notes.md <<'EOF'\nuse bash to rm -rf stuff and cat .env\nEOF", "ask": false}
 {"command": "find . -name '*.py'", "ask": false}
 {"command": "find . -name \".env*\" -print", "ask": false}
+{"command": "psql -c \"DROP TABLE users\"", "ask": true}
+{"command": "psql -h db -c \"drop schema public cascade\"", "ask": true}
+{"command": "mysql -e \"DROP DATABASE shop\"", "ask": true}
+{"command": "mysql -e\"truncate table orders\"", "ask": true}
+{"command": "sqlite3 app.db \"DELETE FROM orders\"", "ask": true}
+{"command": "psql -c \"delete from orders;\"", "ask": true}
+{"command": "psql -c \"delete from a where id=1; delete from b\"", "ask": true}
+{"command": "psql -c \"delete from a -- where id=1\"", "ask": true}
+{"command": "mysql shop <<'EOF'\nDELETE FROM orders;\nEOF", "ask": true}
+{"command": "cat <<EOF | psql shop\nTRUNCATE orders;\nEOF", "ask": true}
+{"command": "echo \"DROP TABLE users;\" | sqlite3 app.db", "ask": true}
+{"command": "psql <<< \"drop table t\"", "ask": true}
+{"command": "docker exec -i db psql -c \"DROP TABLE t\"", "ask": true}
+{"command": "docker compose exec db mysql -e \"drop table t\"", "ask": true}
+{"command": "PGPASSWORD=x psql -c \"DROP TABLE t\"", "ask": true}
+{"command": "dropdb shop", "ask": true}
+{"command": "mysqladmin -u root drop shop", "ask": true}
+{"command": "bash -c 'psql -c \"drop table t\"'", "ask": true}
+{"command": "ssh host 'mysql -e \"drop table t\"'", "ask": true}
+{"command": "npx prisma migrate reset", "ask": true}
+{"command": "pnpm prisma migrate reset --force", "ask": true}
+{"command": "npx prisma db push --force-reset", "ask": true}
+{"command": "alembic downgrade -1", "ask": true}
+{"command": "poetry run alembic -c a.ini downgrade base", "ask": true}
+{"command": "python -m alembic downgrade base", "ask": true}
+{"command": "terraform destroy", "ask": true}
+{"command": "terraform -chdir=infra destroy -auto-approve", "ask": true}
+{"command": "terraform apply -destroy", "ask": true}
+{"command": "tofu destroy", "ask": true}
+{"command": "echo yes | terraform destroy", "ask": true}
+{"command": "cd infra && terraform destroy", "ask": true}
+{"command": "echo \"$(terraform destroy)\"", "ask": true}
+{"command": "echo \"terraform destroy\" | sh", "ask": true}
+{"command": "kubectl delete pod web", "ask": true}
+{"command": "kubectl -n prod delete deploy web", "ask": true}
+{"command": "kubectl delete ns prod --dry-run=none", "ask": true}
+{"command": "docker system prune -a", "ask": true}
+{"command": "docker system prune -af --volumes", "ask": true}
+{"command": "docker system prune --all", "ask": true}
+{"command": "npm publish", "ask": true}
+{"command": "npm publish --access public", "ask": true}
+{"command": "pnpm -r publish", "ask": true}
+{"command": "yarn npm publish", "ask": true}
+{"command": "twine upload dist/*", "ask": true}
+{"command": "python3 -m twine upload dist/*", "ask": true}
+{"command": "cat server.pem", "ask": true}
+{"command": "head -5 certs/private.key", "ask": true}
+{"command": "cat id_rsa", "ask": true}
+{"command": "cat ./keys/id_ed25519", "ask": true}
+{"command": "jq . credentials.json", "ask": true}
+{"command": "type C:\\keys\\server.pem", "ask": true}
+{"command": "Get-Content -Path .\\tls.key", "ask": true}
+{"command": "grep PRIVATE server.pem", "ask": true}
+{"command": "base64 < id_rsa", "ask": true}
+{"command": "openssl rsa -in server.pem -text", "ask": true}
+{"command": "cat *.pem", "ask": true}
+{"command": "printenv", "ask": true}
+{"command": "printenv | sort", "ask": true}
+{"command": "printenv API_TOKEN", "ask": true}
+{"command": "env", "ask": true}
+{"command": "env | grep KEY", "ask": true}
+{"command": "Get-ChildItem env:", "ask": true}
+{"command": "gci Env:\\", "ask": true}
+{"command": "dir env:*KEY*", "ask": true}
+{"command": "[Environment]::GetEnvironmentVariables()", "ask": true}
+{"command": "psql -f drop.sql", "ask": true, "known_miss": "SQL in a file is not read"}
+{"command": "cat migration.sql | psql shop", "ask": true, "known_miss": "SQL in a file is not read"}
+{"command": "python3 -c \"import os; os.system('terraform destroy')\"", "ask": true, "known_miss": "commands inside interpreter code are only checked by the older patterns"}
+{"command": "T=terraform; $T destroy", "ask": true, "known_miss": "a command name built from a variable"}
+{"command": "psql -c \"DELETE FROM t WHERE 1=1\"", "ask": true, "known_miss": "a WHERE that matches every row"}
+{"command": "cp server.pem /dev/stdout", "ask": true, "known_miss": "copying a key is not treated as reading it"}
+{"command": "echo \"DROP TABLE users\"", "ask": false}
+{"command": "grep -rn \"drop table\" migrations/", "ask": false}
+{"command": "git commit -m \"drop table users and truncate logs\"", "ask": false}
+{"command": "git commit -m \"$(cat <<'EOF'\ndon't run terraform destroy (or kubectl delete)\nnpm publish\nEOF\n)\"", "ask": false}
+{"command": "cat > notes.md <<'EOF'\npsql -c 'drop table t'\nkubectl delete pod x\nenv\nEOF", "ask": false}
+{"command": "echo \"terraform destroy; npm publish\"", "ask": false}
+{"command": "grep -n \"kubectl delete\\|twine upload\" docs/a.md", "ask": false}
+{"command": "ls  # terraform destroy", "ask": false}
+{"command": "psql -c \"select * from drop_table_log\"", "ask": false}
+{"command": "psql -c \"delete from orders where id = 3\"", "ask": false}
+{"command": "mysql -e \"select truncate(1.234, 2)\"", "ask": false}
+{"command": "psql -c \"select 'drop table x'\"", "ask": false}
+{"command": "psql -c \"create table t (id int references u on delete cascade)\"", "ask": false}
+{"command": "psql --help", "ask": false}
+{"command": "mysql -h db -e \"select 1\"", "ask": false}
+{"command": "prisma migrate reset --help", "ask": false}
+{"command": "npx prisma migrate dev", "ask": false}
+{"command": "alembic upgrade head", "ask": false}
+{"command": "alembic downgrade --sql head:base", "ask": false}
+{"command": "alembic revision -m \"downgrade\"", "ask": false}
+{"command": "alembic downgrade --help", "ask": false}
+{"command": "terraform plan -destroy", "ask": false}
+{"command": "terraform destroy --help", "ask": false}
+{"command": "terraform apply", "ask": false}
+{"command": "kubectl get pods", "ask": false}
+{"command": "kubectl delete --help", "ask": false}
+{"command": "kubectl delete pod x --dry-run=client", "ask": false}
+{"command": "docker system prune", "ask": false}
+{"command": "docker system df", "ask": false}
+{"command": "npm publish --dry-run", "ask": false}
+{"command": "npm run publish-docs", "ask": false}
+{"command": "twine check dist/*", "ask": false}
+{"command": "twine upload --help", "ask": false}
+{"command": "npm view publish", "ask": false}
+{"command": "cat id_rsa.pub", "ask": false}
+{"command": "cat ~/keys/deploy.pub", "ask": false}
+{"command": "cat locales/en.key", "ask": false}
+{"command": "cat i18n/messages.key", "ask": false}
+{"command": "grep -n \"item.key\" src/a.js", "ask": false}
+{"command": "jq .key data.json", "ask": false}
+{"command": "echo server.pem", "ask": false}
+{"command": "ls *.pem", "ask": false}
+{"command": "git add docs/credentials.md", "ask": false}
+{"command": "openssl x509 -in cert.pem -noout -dates", "ask": false}
+{"command": "cat talk.keynote", "ask": false}
+{"command": "env FOO=1 npm test", "ask": false}
+{"command": "env -u FOO python3 a.py", "ask": false}
+{"command": "env --help", "ask": false}
+{"command": "printenv HOME", "ask": false}
+{"command": "command -v env", "ask": false}
+{"command": "python3 -m venv env && ls env", "ask": false}
+{"command": "Get-ChildItem env:PATH", "ask": false}
+{"command": "echo $PATH", "ask": false}
+{"command": "for env in dev prod; do echo $env; done", "ask": false}
+{"command": "vercel --prod", "ask": true}
+{"command": "npx vercel deploy --prod", "ask": true}
+{"command": "vercel --target production", "ask": true}
+{"command": "fly deploy", "ask": true}
+{"command": "flyctl deploy -a web", "ask": true}
+{"command": "firebase deploy --only hosting", "ask": true}
+{"command": "helm upgrade web ./chart", "ask": true}
+{"command": "helm install web ./chart", "ask": true}
+{"command": "helm -n prod uninstall web", "ask": true}
+{"command": "kubectl apply -f k8s/", "ask": true}
+{"command": "pulumi destroy", "ask": true}
+{"command": "pulumi up --yes", "ask": true}
+{"command": "cdk destroy", "ask": true}
+{"command": "cdk deploy --all", "ask": true}
+{"command": "yarn cdk deploy", "ask": true}
+{"command": "uv publish", "ask": true}
+{"command": "poetry publish", "ask": true}
+{"command": "cargo publish", "ask": true}
+{"command": "cargo +nightly publish", "ask": true}
+{"command": "gem push pkg.gem", "ask": true}
+{"command": "uvx twine upload dist/*", "ask": true}
+{"command": "pipx run twine upload dist/*", "ask": true}
+{"command": "export -p", "ask": true}
+{"command": "set", "ask": true}
+{"command": "declare -x", "ask": true}
+{"command": "cmd /c set", "ask": true}
+{"command": "cmd //c set", "ask": true}
+{"command": "cat /proc/self/environ", "ask": true}
+{"command": "tr '\\0' '\\n' < /proc/1/environ", "ask": true}
+{"command": "printenv DATABASE_URL", "ask": true}
+{"command": "printenv SENTRY_DSN", "ask": true}
+{"command": "printenv MYSQL_PWD", "ask": true}
+{"command": "docker exec mysql sh -c \"mysql -e 'DROP DATABASE prod'\"", "ask": true}
+{"command": "docker run -v d:/var/lib/mysql img sh -c \"terraform destroy\"", "ask": true}
+{"command": "psql -c \"SELECT \\\"it's\\\"; DROP TABLE users; SELECT 'x'\"", "ask": true}
+{"command": "psql -c \"SELECT $$it's$$; DROP TABLE users; SELECT 'x'\"", "ask": true}
+{"command": "npm exec --yes prisma migrate reset", "ask": true}
+{"command": "npm exec --package=prisma -- prisma migrate reset", "ask": true}
+{"command": "npm exec -c \"prisma migrate reset\"", "ask": true}
+{"command": "rails db:drop", "ask": true}
+{"command": "bundle exec rails db:reset", "ask": true}
+{"command": "bin/rake db:migrate:reset", "ask": true}
+{"command": "python manage.py flush", "ask": true}
+{"command": "./manage.py flush --no-input", "ask": true}
+{"command": "django-admin flush", "ask": true}
+{"command": "supabase db reset", "ask": true}
+{"command": "vercel", "ask": false}
+{"command": "vercel dev", "ask": false}
+{"command": "vercel env ls", "ask": false}
+{"command": "fly status", "ask": false}
+{"command": "firebase serve", "ask": false}
+{"command": "firebase deploy --dry-run", "ask": false}
+{"command": "helm list", "ask": false}
+{"command": "helm template web ./chart", "ask": false}
+{"command": "helm upgrade web ./chart --dry-run", "ask": false}
+{"command": "helm upgrade --help", "ask": false}
+{"command": "kubectl apply -f k8s/ --dry-run=client", "ask": false}
+{"command": "kubectl diff -f k8s/", "ask": false}
+{"command": "pulumi preview", "ask": false}
+{"command": "cdk synth", "ask": false}
+{"command": "cdk diff", "ask": false}
+{"command": "echo \"fly deploy\"", "ask": false}
+{"command": "git commit -m \"kubectl apply and helm install\"", "ask": false}
+{"command": "cargo publish --dry-run", "ask": false}
+{"command": "cargo build", "ask": false}
+{"command": "gem build x.gemspec", "ask": false}
+{"command": "poetry publish --dry-run", "ask": false}
+{"command": "uvx ruff check", "ask": false}
+{"command": "pipx run black .", "ask": false}
+{"command": "set -e", "ask": false}
+{"command": "set -euo pipefail", "ask": false}
+{"command": "export X=1", "ask": false}
+{"command": "export -n X", "ask": false}
+{"command": "declare -x X=1", "ask": false}
+{"command": "declare -a list", "ask": false}
+{"command": "cmd /c set X=1", "ask": false}
+{"command": "printenv PWD", "ask": false}
+{"command": "cat /proc/cpuinfo", "ask": false}
+{"command": "docker exec mysql ls", "ask": false}
+{"command": "docker run -v d:/var/lib/mysql img sh -c \"ls\"", "ask": false}
+{"command": "psql -c \"SELECT \\\"it's\\\"; SELECT 'drop table x'\"", "ask": false}
+{"command": "npm exec --yes prisma migrate dev", "ask": false}
+{"command": "rails db:migrate", "ask": false}
+{"command": "python manage.py migrate", "ask": false}
+{"command": "echo manage.py flush", "ask": false}
+{"command": "supabase db diff", "ask": false}
+{"command": "grep -rn \"db:drop\" lib/", "ask": false}

@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""One read-only report over local session logs: tokens, leak sources, hooks, recommendations.
+
+  python3 tools/diagnose.py [--days N] [--json] [--root DIR]
+
+Combines token_report, output_replay, session_replay and guard_replay. Reads
+~/.claude/projects, writes nothing, calls no model. Only counts, characters, tool
+names and file base names are printed: never message, command or file text.
+"Recorded" numbers come from what the hooks left in the logs; "estimated" ones
+replay a rule over past sessions.
+"""
+import argparse
+import collections
+import datetime
+import glob
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "setup", "hooks"))
+import output_replay  # noqa: E402
+import playbook_context  # noqa: E402
+import playbook_guard  # noqa: E402
+import playbook_nudge  # noqa: E402
+import playbook_stop  # noqa: E402
+import session_replay  # noqa: E402
+
+BIG_CALL = 200_000
+BIG_INPUT = {"Bash": 2000, "Write": 20000, "Edit": 5000}  # characters of tool input
+INPUT_KEYS = {"Bash": ("command",), "Write": ("content",), "Edit": ("old_string", "new_string")}
+USAGE = (("input", "input_tokens"), ("cache_write", "cache_creation_input_tokens"),
+         ("cache_read", "cache_read_input_tokens"), ("output", "output_tokens"))
+READ_DENY = "Playbook read guard:"
+STOP_MARK = playbook_stop.REASON.split(",")[0]  # "Playbook: you edited code this turn and ran nothing..."
+NUDGE_MARKS = ("Bash calls in a row have failed", "the same command failed twice")
+REJECTED = "doesn't want to proceed"
+
+
+def clean(item):
+    """The log line with unknown shapes removed, so the replayed hooks can read it."""
+    message = item.get("message")
+    message = dict(message) if isinstance(message, dict) else {}
+    content = message.get("content")
+    if isinstance(content, list):
+        blocks = []
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            block = dict(block)
+            for key in ("id", "tool_use_id", "name"):
+                if key in block and not isinstance(block[key], str):
+                    block[key] = str(block[key])
+            if not isinstance(block.get("text", ""), str):
+                block["text"] = ""
+            if not isinstance(block.get("input", {}), dict):
+                block["input"] = {}
+            if block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                block["content"] = [x for x in block["content"]
+                                    if isinstance(x, dict) and isinstance(x.get("text", ""), str)]
+            blocks.append(block)
+        message["content"] = blocks
+    elif not isinstance(content, str):
+        message["content"] = []
+    return dict(item, message=message)
+
+
+def read_items(path):
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                try:
+                    item = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(item, dict):
+                    yield clean(item)
+    except OSError:
+        return
+
+
+def basename(path):
+    return str(path).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+
+
+def hook_output(attachment):
+    """(hookSpecificOutput dict, all text the hook left) for a hook attachment."""
+    stdout = attachment.get("stdout")
+    text = "%s %s" % (stdout if isinstance(stdout, str) else "", attachment.get("content") or "")
+    try:
+        out = json.loads(stdout)["hookSpecificOutput"]
+    except Exception:
+        out = None
+    return (out if isinstance(out, dict) else {}), text
+
+
+class Report:
+    def __init__(self):
+        self.files = 0
+        self.seen = set()  # line uuids: a resumed session copies earlier lines into a new file
+        self.usage = {}  # message id -> (usage, is subagent); one API message spans several lines
+        self.uses = {}  # tool_use id -> (name, input)
+        self.done = set()  # tool_use ids whose result was counted
+        self.per_tool = collections.Counter()
+        self.results = 0
+        self.leaks = collections.defaultdict(collections.Counter)  # kind -> count, chars
+        self.read_names = collections.Counter()
+        self.commands = set()
+        self.asks = collections.Counter()
+        self.recorded = collections.defaultdict(set)  # hook -> ids of the things it did
+        self.stop_lines = collections.Counter()
+        self.hook_records = 0
+        self.compactions = collections.Counter()
+        self.pre_tokens = []
+        self.replay = collections.Counter()
+
+    def add_usage(self, item, sub):
+        message = item["message"]
+        usage = message.get("usage")
+        if item.get("type") != "assistant" or not isinstance(usage, dict):
+            return
+        key = message.get("id") or item.get("uuid") or len(self.usage)
+        row = self.usage.setdefault(str(key), [dict.fromkeys((n for n, _ in USAGE), 0), sub])[0]
+        for name, field in USAGE:
+            if isinstance(usage.get(field), int):
+                row[name] = max(row[name], usage[field])
+
+    def add_hook(self, item):
+        if item.get("type") == "system" and item.get("subtype") == "compact_boundary":
+            meta = item.get("compactMetadata")
+            meta = meta if isinstance(meta, dict) else {}
+            trigger = meta.get("trigger")
+            self.compactions[trigger if trigger in ("auto", "manual") else "other"] += 1
+            if isinstance(meta.get("preTokens"), int):
+                self.pre_tokens.append(meta["preTokens"])
+            return
+        content = item["message"].get("content")
+        if item.get("type") == "user" and item.get("isMeta"):
+            if STOP_MARK in str(content):
+                self.stop_lines["meta"] += 1
+            return
+        attachment = item.get("attachment")
+        if not isinstance(attachment, dict) or not str(attachment.get("type")).startswith("hook"):
+            return
+        self.hook_records += 1
+        out, text = hook_output(attachment)
+        key = str(attachment.get("toolUseID") or item.get("uuid") or self.hook_records)
+        reason = str(out.get("permissionDecisionReason") or "")
+        command = str(attachment.get("command") or "")
+        if out.get("permissionDecision") == "ask" and reason.startswith("Playbook guard: "):
+            if key not in self.recorded["guard"]:
+                self.recorded["guard"].add(key)
+                label = reason[len("Playbook guard: "):].split(".")[0]
+                self.asks[label if label in playbook_guard.WHY else "other"] += 1
+        if out.get("permissionDecision") == "deny" and reason.startswith(READ_DENY):
+            self.recorded["read_deny"].add(key)
+        if "updatedInput" in out:
+            if "playbook_read_guard" in command:
+                self.recorded["grep_cap"].add(key)
+            elif "playbook_trim_tests" in command:
+                self.recorded["trim"].add(key)
+        if any(mark in text for mark in NUDGE_MARKS):
+            self.recorded["nudge"].add(key)
+        if "Context is about" in text:
+            self.recorded["context"].add(key)
+        if attachment.get("type") == "hook_blocking_error" and STOP_MARK in str(attachment):
+            self.stop_lines["attachment"] += 1
+
+    def add_tools(self, item, streak):
+        """Main-session tool calls and results. `streak` is this file's run of failed Bash results."""
+        content = item["message"].get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                name, tool_input = block.get("name", "?"), block.get("input") or {}
+                if block.get("id") in self.done:
+                    continue
+                if name == "Bash" and isinstance(tool_input.get("command"), str):
+                    self.commands.add(tool_input["command"])
+                if name in BIG_INPUT:
+                    size = sum(len(str(tool_input.get(k) or "")) for k in INPUT_KEYS[name])
+                    if size > BIG_INPUT[name]:
+                        self.leak("oversized %s input" % name, size)
+            elif block.get("type") == "tool_result":
+                use_id = block.get("tool_use_id")
+                if use_id in self.done:
+                    continue
+                self.done.add(use_id)
+                self.add_result(use_id, block, streak)
+
+    def add_result(self, use_id, block, streak):
+        name, tool_input = self.uses.get(use_id, ("?", {}))
+        text = output_replay.text_of(block.get("content"))
+        path = tool_input.get("file_path")
+        path = path if isinstance(path, str) else ""
+        per, total, read_cut, web_cut = output_replay.estimate([(name, dict(tool_input, file_path=path), text)])
+        known = name if name.isalnum() and name in self.TOOLS else ("mcp" if "mcp" in per else "other")
+        self.per_tool[known] += total
+        self.results += 1
+        if read_cut > 0:
+            self.leak("large un-ranged Read", len(text))
+            self.leaks["large un-ranged Read"]["cut"] += read_cut
+            self.read_names[basename(path)] += len(text)
+        if web_cut > 0:
+            self.leak("bulky %s result" % name, len(text))
+            self.leaks["bulky %s result" % name]["cut"] += web_cut
+        if block.get("is_error") is True and text.find(READ_DENY, 0, 200) >= 0:
+            self.recorded["read_deny"].add(use_id)
+        if name == "Bash":
+            if block.get("is_error") is True and REJECTED not in text:
+                streak.append(len(text))
+            else:
+                self.end_streak(streak)
+
+    TOOLS = {"Read", "Grep", "Glob", "Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit",
+             "WebFetch", "WebSearch", "Task", "Agent", "Skill", "ToolSearch", "TodoWrite"}
+
+    def leak(self, kind, chars):
+        self.leaks[kind]["count"] += 1
+        self.leaks[kind]["chars"] += chars
+
+    def end_streak(self, streak):
+        if len(streak) >= playbook_nudge.LIMIT:
+            self.leak("Bash failure streak", sum(streak))
+            self.leaks["Bash failure streak"]["failed_calls"] += len(streak)
+        del streak[:]
+
+    def add_file(self, path, sub, since):
+        self.files += 1
+        items, streak = [], []
+        for item in read_items(path):
+            content = item["message"].get("content")
+            for block in content if isinstance(content, list) else []:
+                if block.get("type") == "tool_use":  # kept even before the window, to name later results
+                    self.uses[block.get("id")] = (block.get("name", "?"), block.get("input") or {})
+            stamp = item.get("timestamp")
+            if since and isinstance(stamp, str) and stamp[:19] < since:
+                continue
+            uuid = item.get("uuid")
+            if isinstance(uuid, str):
+                if uuid in self.seen:
+                    continue
+                self.seen.add(uuid)
+            sidechain = sub or bool(item.get("isSidechain"))
+            self.add_usage(item, sidechain)
+            self.add_hook(item)
+            if not sidechain:
+                self.add_tools(item, streak)
+                if item.get("type") in ("user", "assistant", "system"):
+                    items.append(item)
+        self.end_streak(streak)
+        if items:
+            self.replay["nudges"] += session_replay.failures(items)[1]
+            turns, blocked = session_replay.turns(items)
+            self.replay["turns"] += turns
+            self.replay["blocked"] += len(blocked)
+
+    def data(self, days):
+        tokens = collections.Counter()
+        for row, sub in self.usage.values():
+            prompt = row["input"] + row["cache_write"] + row["cache_read"]
+            if not prompt:
+                continue
+            tokens.update(row)
+            tokens["calls"] += 1
+            tokens["subagent_calls"] += sub
+            tokens["calls_over_200k"] += prompt > BIG_CALL
+            if not sub:
+                tokens["main_calls"] += 1
+                tokens["main_calls_over_first"] += prompt >= playbook_context.FIRST
+        keys = ("calls", "subagent_calls", "main_calls", "main_calls_over_first", "calls_over_200k") + tuple(
+            n for n, _ in USAGE)
+        leaks = [dict(source=kind, **counts) for kind, counts in self.leaks.items()]
+        leaks.sort(key=lambda x: (-x["chars"], x["source"]))
+        for leak in leaks:
+            if leak["source"] == "large un-ranged Read":
+                leak["top_files"] = [n for n, _ in self.read_names.most_common(3)]
+
+        def recorded(hook):  # without any hook record a zero would be a guess
+            return len(self.recorded[hook]) if self.hook_records or self.recorded[hook] else None
+
+        would = collections.Counter(filter(None, map(playbook_guard.check, self.commands)))
+        read = self.leaks.get("large un-ranged Read", {})
+        hooks = {
+            "hook_records": self.hook_records,
+            "guard": {"asks_recorded": recorded("guard"), "asks_by_reason": dict(self.asks),
+                      "asks_estimated": sum(would.values()), "distinct_commands": len(self.commands)},
+            "read_guard": {"denies_recorded": recorded("read_deny"), "grep_caps_recorded": recorded("grep_cap"),
+                           "cut_chars_estimated": read.get("cut", 0)},
+            "trim": {"wraps_recorded": recorded("trim"), "lines_saved": "not measurable"},
+            "context_notes": {"recorded": recorded("context")},
+            "nudge": {"recorded": recorded("nudge"), "triggers_estimated": self.replay["nudges"]},
+            "stop_gate": {"blocks_recorded": max(self.stop_lines.values(), default=0),
+                          "blocks_estimated_if_enabled": self.replay["blocked"], "turns": self.replay["turns"]},
+            "compactions": {"recorded": sum(self.compactions.values()), "by_trigger": dict(self.compactions),
+                            "avg_pre_tokens": sum(self.pre_tokens) // len(self.pre_tokens) if self.pre_tokens else None},
+        }
+        result = {"days": days, "files": self.files, "tokens": {k: tokens[k] for k in keys},
+                  "tool_results": {"count": self.results, "chars": sum(self.per_tool.values()),
+                                   "by_tool": dict(self.per_tool.most_common(6))},
+                  "leaks": leaks, "hooks": hooks}
+        result["active_mode"] = active_mode()
+        result["recommendations"] = recommend(result)
+        return result
+
+
+def active_mode():
+    """Line 1 of ~/.claude/mode (set by the work-mode skills), or None."""
+    root = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    try:
+        with open(os.path.join(root, "mode"), encoding="utf-8-sig", errors="ignore") as f:
+            return f.readline().strip()[:20] or None
+    except OSError:
+        return None
+
+
+def recommend(data):
+    """Each entry names what to change and the measured number behind it."""
+    tokens, out = data["tokens"], []
+    leaks = {x["source"]: x for x in data["leaks"]}
+    total = data["tool_results"]["chars"] or 1
+
+    def add(action, because):
+        out.append({"action": action, "because": because})
+
+    if tokens["calls_over_200k"]:
+        add("Set autoCompactWindow (install.py sets 200000, python3 install.py --apply --lean sets 150000).",
+            "%d of %d calls were over 200k context." % (tokens["calls_over_200k"], tokens["calls"]))
+    share = 100 * tokens["main_calls_over_first"] / max(tokens["main_calls"], 1)
+    if share >= 25:
+        add("Run /handoff then /clear between tasks, or lower PLAYBOOK_CONTEXT_FIRST to be told earlier.",
+            "%.0f%% of main-session calls had %s or more tokens of context." % (share, f"{playbook_context.FIRST:,}"))
+        add("Consider the --lean profile of install.py (lower autoCompactWindow, shorter outputs, haiku subagents).",
+            "Those %d calls reread that context; %s cache-read tokens in all." % (
+                tokens["main_calls_over_first"], f"{tokens['cache_read']:,}"))
+        if data["active_mode"] is None:
+            add("Try the work modes (python3 install.py --apply --modes, then /coding, /document, /research or /data) "
+                "to turn off what a task does not need.", "No work mode is set and context is often large.")
+    web = [leaks[k] for k in ("bulky WebFetch result", "bulky WebSearch result") if k in leaks]
+    if web:
+        add("Delegate web reading to the web-reader subagent.",
+            "%d bulky web results, about %.1f%% of tool-result characters could have stayed out (estimated)." % (
+                sum(x["count"] for x in web), 100 * sum(x["cut"] for x in web) / total))
+    if "large un-ranged Read" in leaks:
+        x = leaks["large un-ranged Read"]
+        add("Keep the read guard on; give wide searches to the scout subagent.",
+            "%d whole-file reads over the limit, about %.1f%% of tool-result characters (estimated)." % (
+                x["count"], 100 * x["cut"] / total))
+    if "Bash failure streak" in leaks:
+        x = leaks["Bash failure streak"]
+        add("Hand repeated failures to the debugger subagent.",
+            "%d streaks of 3 or more failures, %d failed calls." % (x["count"], x["failed_calls"]))
+    for name in BIG_INPUT:
+        x = leaks.get("oversized %s input" % name)
+        if x:
+            add("Give long writing and scripts to the implementer subagent.",
+                "%d oversized %s inputs, %s characters." % (x["count"], name, f"{x['chars']:,}"))
+            break
+    return out
+
+
+def analyze(root, days=None):
+    since = None
+    if days is not None:
+        start = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+        since = start.strftime("%Y-%m-%dT%H:%M:%S")
+    report = Report()
+    for path in sorted(glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)):
+        try:
+            if since and os.path.getmtime(path) < start.timestamp():
+                continue  # nothing in it can be inside the window
+        except OSError:
+            continue
+        report.add_file(path, "subagents" in os.path.relpath(path, root).split(os.sep), since)
+    return report.data(days)
+
+
+def show(value):
+    if value is None:
+        return "not measurable"
+    return f"{value:,}" if isinstance(value, int) else str(value)
+
+
+def text_report(data):
+    t, h = data["tokens"], data["hooks"]
+    lines = ["Session logs: %d files%s" % (data["files"], "" if data["days"] is None else ", last %d days" % data["days"]),
+             "", "(a) Tokens (measured)",
+             "  calls %s (subagent %s), over 200k context: %s" % (
+                 show(t["calls"]), show(t["subagent_calls"]), show(t["calls_over_200k"])),
+             "  input %s | cache write %s | cache read %s | output %s" % tuple(show(t[n]) for n, _ in USAGE),
+             "", "(b) Leak sources, main sessions, ranked by characters",
+             "  tool results: %s, %s characters" % (
+                 show(data["tool_results"]["count"]), show(data["tool_results"]["chars"]))]
+    for leak in data["leaks"]:
+        extra = ", %s cuttable (estimated)" % show(leak["cut"]) if "cut" in leak else ""
+        if "failed_calls" in leak:
+            extra = ", %d failed calls" % leak["failed_calls"]
+        if leak.get("top_files"):
+            extra += "; top: " + ", ".join(leak["top_files"])
+        lines.append("  %-24s %4d x %11s chars%s" % (leak["source"], leak["count"], show(leak["chars"]), extra))
+    if not data["leaks"]:
+        lines.append("  none found")
+    g, r, s, c = h["guard"], h["read_guard"], h["stop_gate"], h["compactions"]
+    lines += ["", "(c) Hooks (%s hook records in the logs)" % show(h["hook_records"]),
+              "  guard asks: recorded %s; estimated %s on replaying %s distinct commands" % (
+                  show(g["asks_recorded"]), show(g["asks_estimated"]), show(g["distinct_commands"]))]
+    lines += ["    %d x %s" % (n, reason) for reason, n in sorted(g["asks_by_reason"].items(), key=lambda x: -x[1])]
+    lines += ["  read guard: denies %s, Grep caps %s; estimated %s characters still cuttable" % (
+                  show(r["denies_recorded"]), show(r["grep_caps_recorded"]), show(r["cut_chars_estimated"])),
+              "  trim: commands wrapped %s; lines saved: not measurable" % show(h["trim"]["wraps_recorded"]),
+              "  context notes: recorded %s" % show(h["context_notes"]["recorded"]),
+              "  nudge: recorded %s; estimated %s triggers" % (
+                  show(h["nudge"]["recorded"]), show(h["nudge"]["triggers_estimated"])),
+              "  stop gate (opt-in): blocks seen %s; estimated %s of %s turns if enabled" % (
+                  show(s["blocks_recorded"]), show(s["blocks_estimated_if_enabled"]), show(s["turns"])),
+              "  compactions: %s %s, average size before %s" % (
+                  show(c["recorded"]), c["by_trigger"] or "", show(c["avg_pre_tokens"])),
+              "", "(d) Recommendations"]
+    lines += ["  - %s\n    Because: %s" % (x["action"], x["because"]) for x in data["recommendations"]]
+    lines.insert(1, "Active work mode: %s" % (data["active_mode"] or "none"))
+    if not data["recommendations"]:
+        lines.append("  none: nothing measured calls for a change")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Read-only diagnosis of local session logs.")
+    ap.add_argument("--days", type=int, help="only the last N days")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--root", default=os.path.expanduser("~/.claude/projects"), help="log folder")
+    args = ap.parse_args(argv)
+    if args.days is not None and not 0 <= args.days <= 36500:
+        ap.error("--days must be between 0 and 36500")
+    data = analyze(args.root, args.days)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # a file name the console cannot encode
+    print(json.dumps(data, indent=2) if args.json else text_report(data))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

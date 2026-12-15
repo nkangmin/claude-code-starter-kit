@@ -3,10 +3,10 @@
 ## 1. Install (1 minute)
 You need Claude Code, Python 3 and git; on Windows also [Git for Windows](https://git-scm.com/download/win). Type these into Claude Code, one at a time:
 ```text
-/plugin marketplace add nkangmin/claude-code-starter-kit
+/plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-starter-kit
+/plugin install starter-kit@claude-code-workbench
 ```
 Then start a new session.
 

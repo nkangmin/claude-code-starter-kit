@@ -234,14 +234,6 @@ class Team(unittest.TestCase):
         for key in install.TEAM:
             self.assertEqual((setup / key).read_bytes(), (install.TEAM_SOURCE / key).read_bytes(), key)
 
-    def test_plugin_description_names_every_skill(self):
-        root = Path(install.__file__).resolve().parent
-        for manifest in (root / "setup" / ".claude-plugin" / "plugin.json", root / ".claude-plugin" / "marketplace.json"):
-            text = manifest.read_text(encoding="utf-8")
-            for key in install.TEAM:
-                if key.startswith("skills/"):
-                    self.assertIn("/" + key.split("/")[1], text, manifest.name)
-
     def test_without_agents_flag_nothing_is_copied(self):
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder)

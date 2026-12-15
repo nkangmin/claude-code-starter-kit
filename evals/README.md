@@ -16,6 +16,8 @@ Nine small Python tasks for comparing Claude Code setups (rules on or off, a hoo
 
 Each task has `project/` (what Claude gets), `hidden_test.py` (copied in only after Claude finishes) and `solution/` (a reference answer). `tests/test_evals.py` checks that every starting project fails its hidden test and every solution passes.
 
+On Windows, type `python` where these commands say `python3`, and set `PYTHONUTF8=1`.
+
 ```bash
 python3 tools/eval_run.py evals/tasks.jsonl
 ```
@@ -32,6 +34,9 @@ python3 tools/eval_run.py evals/tasks.jsonl --run -k 3 --model sonnet --out tria
 python3 tools/eval_run.py evals/tasks.jsonl --run -k 3 --model sonnet --vanilla --out trials.jsonl
 ```
 **Ceiling** On 2026-12-05 haiku, sonnet and opus passed all of the first six tasks, and a one-trial haiku pilot passed the three newest as well. Pass rate alone no longer separates models or setups here, so compare tokens, cost and turns, and add tasks from your own real failures ([13](../docs/en/13-install.md)).
+
+## Writing a check
+`check` runs in the OS shell (`sh`, or `cmd.exe` on Windows) inside the trial's copy; exit code 0 passes. The checks here run on both because they use placeholders, written without quotes: `{python}` (the Python running `eval_run.py`), `{eval_dir}` (the tasks file's folder) and `{eval_run}` (the runner; `--hidden-test FILE` copies FILE to `tests/test_hidden.py` and runs the tests). Any other shell command still works, with `$EVAL_DIR` (`%EVAL_DIR%` on Windows) set.
 
 ## Scenarios (`scenarios.jsonl`)
 | Task | Measures | Passes when |

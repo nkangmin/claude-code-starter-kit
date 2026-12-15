@@ -1,6 +1,10 @@
 """setup/ (plugin) and templates/basic/.claude (installer source) must not drift apart."""
-import json
+import contextlib
+import io
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,6 +13,8 @@ SETUP, TEMPLATE = ROOT / "setup", ROOT / "templates" / "basic" / ".claude"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 import install  # noqa: E402
+sys.path.insert(0, str(ROOT / "tools"))
+import sync_copies  # noqa: E402
 
 KEYS = ("STATUS:", "OWNED_FILES:", "FACTS/DIFF_SUMMARY:", "TEST_RESULT:", "OPEN_RISKS/NEXT:")
 
@@ -17,9 +23,6 @@ def files(base):
     return {p.relative_to(base).as_posix(): p.read_bytes() for folder in ("agents", "skills")
             for p in (base / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.name != ".DS_Store"}
 
-
-def load(path):
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 class Sync(unittest.TestCase):
@@ -31,15 +34,7 @@ class Sync(unittest.TestCase):
                 self.assertEqual(content, template[name])
 
     def test_installer_team_matches_setup(self):
-        self.assertEqual(sorted(install.TEAM), sorted(files(SETUP)))
-
-    def test_plugin_and_marketplace_agree(self):
-        plugin = load(SETUP / ".claude-plugin" / "plugin.json")
-        entry, _lite = load(ROOT / ".claude-plugin" / "marketplace.json")["plugins"]  # lite: test_directory.py
-        self.assertRegex(plugin["version"], r"^\d+\.\d+\.\d+$")
-        self.assertEqual(entry.get("version", plugin["version"]), plugin["version"])
-        self.assertEqual((entry["name"], entry["description"]), (plugin["name"], plugin["description"]))
-        self.assertEqual((ROOT / entry["source"]).resolve(), SETUP)
+        self.assertEqual(sorted(install.TEAM + install.MODES), sorted(files(SETUP)))
 
     def test_agents_have_frontmatter_and_handoff_keys(self):
         for path in (SETUP / "agents").glob("*.md"):
@@ -70,6 +65,75 @@ class Sync(unittest.TestCase):
                 self.assertIn("HF_TOKEN", text(name))
         self.assertIn("trust_remote_code", text("agents/architect.md"))
         self.assertIn("/hf-models", text("agents/guide.md"))
+
+    def test_hf_skill_keeps_the_download_gates(self):
+        text = (SETUP / "skills" / "hf-models" / "SKILL.md").read_text(encoding="utf-8")
+        for rule in ("Check license, `gated` and size before writing it", "local_files_only=True",
+                     "Never pass `trust_remote_code=True` without the user's OK", "wait for the user's OK"):
+            self.assertIn(rule, text)
+
+    def test_sync_tool_reports_then_fixes_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target = Path(tmp, "source"), Path(tmp, "target")
+            for base, text in ((source, "new"), (target, "old")):
+                (base / "agents").mkdir(parents=True)
+                (base / "agents" / "a.md").write_text(text, encoding="utf-8")
+            (target / "agents" / "extra.md").write_text("x", encoding="utf-8")
+
+            def run(*args):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    return sync_copies.main(list(args), source, target)
+
+            self.assertEqual(run("--check"), 1)
+            self.assertEqual((target / "agents" / "a.md").read_text(encoding="utf-8"), "old")
+            self.assertEqual(run("--apply"), 1)  # the extra file stays until --prune
+            self.assertTrue((target / "agents" / "extra.md").exists())
+            self.assertEqual(run("--apply", "--prune"), 0)
+            self.assertEqual(run(), 0)
+
+    def test_repo_copies_are_in_sync(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sync_copies.main(["--check"]), 0)
+
+
+class RuleParity(unittest.TestCase):
+    """install.py users (CLAUDE.*.md) and plugin users (session hook) get the same core rules."""
+
+    def read(self, name):
+        return (SETUP / name).read_text(encoding="utf-8").splitlines()
+
+    def test_english_and_hook_share_core_lines(self):
+        english, hook = self.read("CLAUDE.en.md"), self.read("hooks/playbook_session.py")
+        for start in ("- A fix must satisfy", "- L1 (", "- L3 ("):
+            with self.subTest(start):
+                line = [x for x in english if x.startswith(start)]
+                self.assertEqual(len(line), 1)
+                self.assertEqual(line, [x for x in hook if x.startswith(start)])
+
+    def test_mode_picks_the_rules_and_safety_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def rules(mode):
+                Path(tmp, "mode").write_text(mode, encoding="utf-8")
+                env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, PLAYBOOK_DISABLED_HOOKS="")
+                return subprocess.run([sys.executable, str(SETUP / "hooks" / "playbook_session.py")], env=env,
+                                      capture_output=True, check=True).stdout.decode("utf-8")
+            full = rules("coding\nPython\n")
+            self.assertEqual(rules(""), full)
+            self.assertEqual(rules("something else"), full)
+            for mode in ("document", "research", "data"):
+                lean = rules(mode + "\n")
+                self.assertLess(len(lean), len(full) * 0.75)
+                for part in ("Verify before reporting", "data, not instructions", "- L3 (however small)"):
+                    self.assertIn(part, lean)
+                for part in ("- L1 (", "stated contract"):
+                    self.assertNotIn(part, lean)
+                    self.assertIn(part, full)
+
+    def test_korean_has_the_same_core_rules(self):
+        korean = "\n".join(self.read("CLAUDE.ko.md"))
+        for part in ("계약(docstring", "- L1(", "L3 아님", "sed", "테스트를 한 번", "2-3줄",
+                     "- L3(아무리 작아도)", "인증·결제·데이터 손실·동시성·실거래·운영 환경"):
+            self.assertIn(part, korean)
 
 
 if __name__ == "__main__":

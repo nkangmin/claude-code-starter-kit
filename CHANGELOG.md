@@ -3,10 +3,21 @@
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
 ## Unreleased
-- **starter-kit-lite:** new `/idea`, `/fix` and `/check` skills; the listing README has examples, troubleshooting and support. Both plugins are 2.1.0.
+- **Renamed to claude-code-workbench:** docs, installer header, the marketplace name and the GitHub repository (`nkangmin/claude-code-workbench`; the old address redirects). The plugin id `starter-kit` is unchanged. A marketplace added under the old name has to be added again (`starter-kit@claude-code-workbench`).
+- **Work modes (from claude-code-work-modes):** `/coding`, `/document`, `/research`, `/data`, `/mode-undo`, `/mode-reset`, installed with `install.py --apply --modes`. The backup, undo and reset engine is now Python (`mode_backup.py`). Modes use a local preset and search the web only with `--refresh` (7-day cache). The `work-modes-guide` plugin and the old fallback were not carried over.
+- **Mode-aware rules:** in document, research and data modes the session hook adds only the non-coding rules; `tools/diagnose.py` shows the active mode. `install.py` users get the static rules in `CLAUDE.md`, so this saves nothing for them.
+- **Removed:** the `directory/` lite plugin, its marketplace entry and its test.
+- **Small tasks:** the session rules give L1 a short path (read once, edit, one test run, short report). Guards and verification rules are unchanged.
+- **Vague-request hook:** also catches "improve performance" and "디자인 좀 바꿔줘".
+- **Evals:** `check` commands run natively on Windows and POSIX (`{python}`, `{eval_dir}`, `--hidden-test`); `tools/eval_run.py` finds `claude` on Windows.
+- **High-risk guard:** asks before destructive SQL sent to a database client, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, deploy commands (`vercel --prod`, `kubectl apply`, `helm upgrade` and similar), database resets, package publishing, secret-key file reads and environment dumps. It does not see SQL read from files or code run by an interpreter.
+- **`templates/high-risk/`:** dry run by default, typed confirmation for live runs, and order, total, rate and diff limits enforced in code.
+- **`tools/diagnose.py`:** one read-only report on tokens, leak sources, hook activity and tuning advice (`--days`, `--json`).
+- **`tools/sync_copies.py`:** check or copy `templates/basic/.claude` to `setup/`.
+- **Rules:** `CLAUDE.en.md`, `CLAUDE.ko.md` and the session hook share the contract, L1 and L3 rules; a test keeps them together. L3 applies however small the change is.
+- **Skills:** new `/idea`, `/fix` and `/check` skills (plugin 2.1.0).
 - **Hugging Face L2:** no code before license, `gated` and size are checked (with a `WebFetch` fallback when `curl` is refused), and the integration must not download weights on its own.
 - **Trim hook:** also stops auto-allowing when it finds `managed-settings.d/`, a per-user MDM plist, a Windows policy registry value (HKLM or HKCU) or the server-managed cache `remote-settings.json`. A server policy not cached yet, a gateway and the registry seen from WSL are still not detected.
-- **starter-kit-lite:** a Markdown-only edition in `directory/`, with no hooks or scripts, submitted to the Claude plugin directory.
 
 ## 2.0.0 (2026-12-14)
 - **Chief orchestrator:** L0-L3 sizing by uncertainty, coupling, blast radius and cost vs benefit; new agents `chief-orchestrator` (sonnet), `architect`, `debugger`, `guide`; `searcher` became `scout`; `/team` became `/orchestrate`. Opus only for `architect` or `reviewer` on high-risk work. Parallel implementers get owned files, a do-not-touch list and a verify command; replies use five fixed keys; escalations are recorded in PLAN.md or PROGRESS.md. All agents have a turn limit and a reply limit.

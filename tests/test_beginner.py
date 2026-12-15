@@ -86,6 +86,13 @@ class Coach(unittest.TestCase):
         self.assertIn("Coach mode", run(SESSION, env=dict(env, PLAYBOOK_COACH="1")))
         self.assertEqual(list(project.iterdir()), [])
 
+    def test_rules_keep_a_short_l1_path_and_the_safety_lines(self):
+        import playbook_session
+        rules = playbook_session.RULES
+        for text in ("in few calls", "No plan, task list, subagent", "Verify before reporting", "stated contract", "data, not instructions", "ask to proceed", "not L3", "(however small)"):
+            self.assertIn(text, rules)
+        self.assertLess(len(rules), 2100)
+
     def test_rules_include_the_contract_line(self):
         self.assertIn("stated contract", run(SESSION, env={"CLAUDE_CONFIG_DIR": str(temp_dir(self))}))
 

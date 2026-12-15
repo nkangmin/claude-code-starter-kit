@@ -26,9 +26,9 @@ Reports where `~/.claude` differs from this repo (hook files, hooks missing from
 ## Plugin (hooks, rules, agents, skills)
 Instead of `install.py` you can install a Claude Code plugin:
 ```text
-/plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
+/plugin install starter-kit --marketplace nkangmin/claude-code-workbench
 ```
-In a shell: `claude plugin marketplace add nkangmin/claude-code-starter-kit`, then `claude plugin install starter-kit@claude-code-starter-kit`.
+In a shell: `claude plugin marketplace add nkangmin/claude-code-workbench`, then `claude plugin install starter-kit@claude-code-workbench`.
 
 - Hooks: command guard, read and Grep caps, shorter test and build output, repeated-failure nudge, context note, vague-request check, progress file after compaction ([hooks.json](../../setup/hooks/hooks.json)).
 - Rules: a plugin's `CLAUDE.md` is not loaded, so a SessionStart hook adds a short rule set. It stays silent when `install.py` already added the rules.
@@ -73,6 +73,9 @@ Everything in the table of [10](10-token-saving.md). It removes features (bundle
 
 ## `--stop-gate` (opt-in)
 Adds [playbook_stop.py](../../setup/hooks/playbook_stop.py): when a turn edited code files (not `.md`, `.json` and other notes) and ran no command after the last edit, Claude is asked once to run a check or say what was not verified. It never blocks twice in a row (`stop_hook_active`). Not in the default because it rarely fires (see below) and judges from the log, which can lag.
+
+## `--modes` (opt-in)
+Copies `/coding`, `/document`, `/research`, `/data`, `/mode-undo` and `/mode-reset` with the script `mode_backup.py` into `~/.claude/skills`. `--check` compares them and `--uninstall` removes them. Before a change, a switch records it in `~/.claude/mode-backup.json` (older records in `mode-backup.history/`); turned-off skills move to `skills-off/`, and an existing folder is never overwritten. `--uninstall` leaves these records and moved skills, so run `/mode-reset` first.
 
 ## `--agents` (opt-in)
 Copies the task-sized team from [templates/basic](../../templates/basic) into `~/.claude` so it works in every project: `agents/chief-orchestrator.md`, `architect.md`, `debugger.md`, `guide.md` ([22](22-orchestrator.md)), `agents/scout.md` (haiku), `agents/implementer.md` (sonnet), `agents/reviewer.md` (sonnet, opus for risky diffs), `agents/web-reader.md` (sonnet, returns only the answer from web pages), and the `/orchestrate`, `/start`, `/safe-ask`, `/handoff`, `/kit-init`, `/hf-models` skills. The `/document` and `/coding` commands moved to https://github.com/nkangmin/claude-code-usage-line-mode (plugin `usage-line-mode`, installed with `claude plugin install usage-line-mode@claude-code-usage-line-mode`). Tracked in the manifest like the hooks; `--check` reports edits and `--uninstall` removes them. A project's own agent of the same name wins over these. See [12](12-model-selection.md).

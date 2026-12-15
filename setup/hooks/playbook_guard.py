@@ -95,6 +95,42 @@ WHY = {
         "Passwords or keys would be shown to the AI and saved in the chat record.",
         "비밀번호나 키가 AI에게 전달되고 대화 기록에 남을 수 있습니다.",
         "Can you check it without printing the values?", "값을 출력하지 않고 확인할 수 있는지 알려 줘"),
+    "destructive SQL": (
+        "Drops or empties database tables, or deletes every row; the data may not come back.",
+        "DB의 테이블이 삭제되거나 비워지고, 모든 행이 지워져 복구가 어려울 수 있습니다.",
+        "Which database is this, and is there a backup?", "어느 DB인지, 백업이 있는지 확인해 줘"),
+    "resetting the database": (
+        "Drops the database and rebuilds it; the data in it is lost.",
+        "DB를 지우고 다시 만들어 안의 데이터가 사라집니다.",
+        "Which database does this point to?", "어느 DB를 가리키는지 알려 줘"),
+    "database downgrade": (
+        "Reverts migrations; dropped columns and tables lose their data.",
+        "마이그레이션을 되돌려, 삭제되는 열과 테이블의 데이터가 사라집니다.",
+        "Show what the downgrade removes (--sql).", "--sql 로 무엇이 지워지는지 보여 줘"),
+    "terraform destroy": (
+        "Deletes the real cloud resources, including databases and their data.",
+        "DB와 데이터를 포함한 실제 클라우드 자원이 삭제됩니다.",
+        "Show terraform plan -destroy first.", "terraform plan -destroy 결과를 먼저 보여 줘"),
+    "kubectl delete": (
+        "Removes resources from the cluster; a running service can stop or lose data.",
+        "클러스터의 자원이 삭제되어 서비스가 멈추거나 데이터가 사라질 수 있습니다.",
+        "Run it with --dry-run=server first. Which cluster is this?", "--dry-run=server 로 먼저, 어느 클러스터인지 알려 줘"),
+    "docker system prune -a": (
+        "Removes every unused image, container and network on this computer.",
+        "이 컴퓨터에서 쓰지 않는 이미지, 컨테이너, 네트워크가 모두 지워집니다.",
+        "Show docker system df first.", "docker system df 로 먼저 보여 줘"),
+    "publishing a package": (
+        "Makes the package public; a published version cannot be replaced.",
+        "패키지가 공개되며, 한 번 올린 버전은 바꿀 수 없습니다.",
+        "Do a dry run and list the files it includes.", "dry run으로 올라갈 파일 목록을 보여 줘"),
+    "deploying": (
+        "Changes or removes what is running live; users are affected at once.",
+        "실제 서비스가 바뀌거나 삭제되어 사용자에게 바로 영향이 갑니다.",
+        "Which environment is this? Show a diff or preview first.", "어느 환경인지 알려 주고 diff나 preview를 먼저 보여 줘"),
+    "printing environment variables": (
+        "Tokens and passwords in the environment would be shown to the AI and saved in the chat record.",
+        "환경 변수의 토큰과 비밀번호가 AI에게 전달되고 대화 기록에 남을 수 있습니다.",
+        "Can you check only the one variable, without its value?", "값 없이 필요한 변수 하나만 확인해 줘"),
 }
 
 
@@ -183,6 +219,416 @@ def temp_only(command):
     return checked > 0 and checked == len(re.findall(ASK[0][0], command))
 
 
+# --- checks that need the program name and its arguments, not just a pattern ---
+# Quoted text stays one word, so `echo "kubectl delete"` is only an echo.
+
+HEREDOC = re.compile(r"""<<-?[ \t]*\\?(['"]?)([A-Za-z_][\w.-]*)\1""")
+
+
+def parse(s, pipelines, i=0, closer="", depth=0):
+    """Reads shell text into pipelines of (words, stdin texts); returns where it stopped."""
+    pipeline, words, stdin, buf, heredocs = [], [], [], None, []
+    redirect, parens, n = None, 0, len(s)
+
+    def add(text):
+        nonlocal buf
+        buf = [] if buf is None else buf
+        buf.append(text)
+
+    def end_word():
+        nonlocal buf, redirect
+        if buf is not None:
+            if redirect == "<<<":
+                stdin.append("".join(buf))
+            elif redirect != ">":
+                words.append("".join(buf))
+            buf, redirect = None, None
+
+    def end_command(piped=False):
+        nonlocal words, stdin, pipeline, redirect
+        end_word()
+        if words or stdin:
+            pipeline.append((words, stdin))
+            words, stdin = [], []
+        redirect = None
+        if not piped and pipeline:
+            pipelines.append(pipeline)
+            pipeline = []
+
+    def substitute(start, end_mark):
+        add("$()")
+        return parse(s, pipelines, start, end_mark, depth + 1) if depth < 20 else start
+
+    while i < n:
+        c, pair = s[i], s[i:i + 2]
+        if c == closer and (c != ")" or not parens):
+            i += 1
+            break
+        if c == "\\":
+            nxt = s[i + 1:i + 2]
+            if nxt != "\n":  # a backslash before a letter or dot is kept: Windows paths
+                add(pair if nxt.isalnum() or nxt == "." else nxt or c)
+            i += 2
+        elif c == "'":
+            end = s.find("'", i + 1)
+            end = n if end < 0 else end
+            add(s[i + 1:end])
+            i = end + 1
+        elif c == '"':
+            add("")
+            i += 1
+            while i < n and s[i] != '"':
+                if s[i] == "\\" and i + 1 < n:
+                    add(s[i + 1] if s[i + 1] in '"\\$`' else s[i:i + 2])
+                    i += 2
+                elif s[i:i + 2] == "$(":
+                    i = substitute(i + 2, ")")
+                elif s[i] == "`" and s.find("`", i + 1) >= 0:
+                    i = substitute(i + 1, "`")
+                else:
+                    add(s[i])
+                    i += 1
+            i += 1
+        elif pair in ("$(", "<(", ">("):
+            i = substitute(i + 2, ")")
+        elif c == "`":
+            if s[i + 1:i + 2].isspace() or s.find("`", i + 1) < 0:  # PowerShell line continuation
+                i += 2
+            else:
+                i = substitute(i + 1, "`")
+        elif c == "#" and buf is None:
+            end = s.find("\n", i)
+            i = n if end < 0 else end
+        elif c in " \t\r":
+            end_word()
+            i += 1
+        elif c == "<":
+            end_word()
+            m = HEREDOC.match(s, i)
+            if s.startswith("<<<", i):
+                redirect, i = "<<<", i + 3
+            elif m:
+                heredocs.append((m.group(2), stdin))
+                i = m.end()
+            else:
+                i += 1  # `< file` is read, so the file stays an argument
+        elif c == ">" or pair == "&>":
+            if buf is not None and "".join(buf).isdigit():
+                buf = None
+            end_word()
+            i += 1
+            while i < n and s[i] in ">&|":
+                i += 1
+            redirect = ">"
+        elif c == "\n":
+            end_word()
+            i += 1
+            for tag, target in heredocs:
+                body = []
+                while i < n:
+                    end = s.find("\n", i)
+                    end = n if end < 0 else end
+                    line, i = s[i:end], end + 1
+                    if line.strip() == tag:
+                        break
+                    body.append(line)
+                target.append("\n".join(body))
+            heredocs = []
+            if words or stdin:  # otherwise the line ended with a pipe
+                end_command()
+        elif c == "|" and pair != "||":
+            end_command(piped=True)
+            i += 2 if pair == "|&" else 1
+        elif c in ";&|()":
+            parens += {"(": 1, ")": -1}.get(c, 0)
+            end_command()
+            i += 1
+        else:
+            add(c)
+            i += 1
+    end_command()
+    return i
+
+
+ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*\+?=")
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "coproc"}
+# commands that run the command after them: {name: options that take a value}
+WRAPPERS = {"sudo": "-u -g -h -p -C -U -r -t", "doas": "-u -C", "env": "-u -C --unset --chdir", "command": "",
+            "builtin": "", "exec": "", "nohup": "", "nice": "-n", "ionice": "-c -n", "timeout": "-s -k",
+            "stdbuf": "-i -o -e", "setsid": "", "winpty": "", "npx": "-p --package", "bunx": "",
+            "uvx": "--from --with -p --python",
+            "xargs": "-I -n -P -d -L -s -E"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd", "su"}
+DB_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlite", "sqlcmd", "invoke-sqlcmd", "mysqlsh", "clickhouse",
+              "clickhouse-client", "cockroach", "duckdb", "usql", "snowsql"}
+# Double-quoted, $$ and backtick text is matched so that a quote or -- inside it opens nothing; it is kept.
+SQL_NOISE = re.compile(
+    r"""("(?:\\.|""|[^"\\])*"|`[^`]*`|\$\$.*?\$\$)|'(?:\\.|''|[^'\\])*'|--[^\n]*|/\*.*?\*/""", re.S)
+SQL_DROP = re.compile(r"(?i)\bdrop\s+((temporary|temp)\s+)?(table|database|schema)\b|\btruncate\b(?!\s*\()")
+SQL_DELETE = re.compile(r"(?i)\bdelete\s+((low_priority|quick|ignore)\s+)*((?!on\b)[\w.*]+\s+)?from\b")
+READERS = {"cat", "head", "tail", "less", "more", "bat", "batcat", "tac", "nl", "strings", "xxd", "od", "hexdump",
+           "base64", "cut", "sort", "uniq", "grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "jq", "yq",
+           "get-content", "gc", "type", "select-string", "sls", "findstr", "format-hex", "openssl", "tr"}
+# package runners that may be followed directly by a tool name
+RUNNABLE = {"prisma", "vercel", "firebase", "cdk", "supabase"}
+PROC_ENV = re.compile(r"^/proc/[^/]+/environ$")
+PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "jq", "yq", "select-string", "sls", "findstr"}
+SECRET_FILE = re.compile(r"(?i)^(.*\.pem\*?|.*\.key|id_(rsa|dsa|ecdsa|ed25519)|credentials\.json)$")
+# translation files can be named *.key; these folders or prefixes are not treated as secrets
+I18N_KEY = re.compile(r"(?i)(^|[\\/])(i18n|locales?|lang|translations|messages)([\\/.].*)?\.key$")
+ENV_DRIVE = re.compile(r"(?i)^env:([\\/]*$|.*\*)")
+
+
+def program(word):
+    """'/usr/bin/Terraform.exe' -> 'terraform', 'prisma@5' -> 'prisma'."""
+    name = re.split(r"[\\/]", word)[-1].lower()
+    name = re.sub(r"\.(exe|cmd|bat)$", "", name)
+    return name.split("@")[0] or name
+
+
+def resolve(words):
+    """(program, arguments), looking past assignments and wrappers such as sudo, env or npx."""
+    i = 0
+    while i < len(words):
+        if words[i] in KEYWORDS or ASSIGNMENT.match(words[i]):
+            i += 1
+            continue
+        name, after = program(words[i]), words[i + 1:i + 2]
+        if name == "command" and after in (["-v"], ["-V"]):
+            break  # only looks the command up
+        if name in WRAPPERS:
+            j = i + 1
+            while j < len(words) and (words[j].startswith("-") or ASSIGNMENT.match(words[j])):
+                j += 2 if words[j] in WRAPPERS[name].split() else 1
+            j += name == "timeout"  # the duration
+            if j >= len(words):
+                return name, words[i + 1:]
+            i = j
+        elif ((name in ("poetry", "uv", "pipenv", "pdm", "pipx") and after == ["run"])
+              or (name == "uv" and words[i + 1:i + 3] == ["tool", "run"])
+              or (name in ("npm", "pnpm", "yarn", "bun", "bundle") and after and after[0] in ("exec", "dlx", "x"))):
+            j = i + (3 if after == ["tool"] else 2)
+            while j < len(words) and words[j].startswith("-"):
+                if words[j] in ("-c", "--call") and name == "npm":
+                    return "sh", ["-c", "".join(words[j + 1:j + 2])]
+                j += 2 if words[j] in ("-p", "--package", "-w", "--workspace", "--filter", "--from", "--with",
+                                       "--spec", "--python") else 1
+            if j >= len(words):
+                return name, words[i + 1:]
+            i = j
+        elif name in ("pnpm", "yarn", "bun") and after and after[0] in RUNNABLE:
+            i += 1
+        elif re.match(r"(python[\d.]*|py)$", name) and "-m" in words[i + 1:]:
+            i = words.index("-m", i + 1) + 1
+        else:
+            return name, words[i + 1:]
+    return "", []
+
+
+def positionals(args, valued=""):
+    """Arguments that are not options or the value of a listed option."""
+    out, skip, valued = [], False, valued.split()
+    for a in args:
+        if skip or a.startswith("-"):
+            skip = not skip and a in valued
+        else:
+            out.append(a)
+    return out
+
+
+def dry_run(args):
+    return any(a == "--dry-run" or (a.startswith("--dry-run=") and a[10:] not in ("false", "none")) for a in args)
+
+
+def destructive_sql(chunks):
+    for chunk in chunks:
+        sql = SQL_NOISE.sub(lambda m: m.group(1) or " ", re.sub(r"^(-[ceqQ]|--\w+=)", "", chunk))
+        for statement in sql.split(";"):
+            if SQL_DROP.search(statement):
+                return True
+            if SQL_DELETE.search(statement) and not re.search(r"(?i)\bwhere\b", statement):
+                return True
+    return False
+
+
+def secret_read(name, args):
+    if name == "openssl":  # certificates are public; only commands that print private keys
+        if args[:1] and args[0] in ("rsa", "pkey", "ec", "dsa", "pkcs8", "pkcs12") and "-in" in args[:-1]:
+            files = [args[args.index("-in") + 1]]
+        else:
+            return False
+    elif name in PATTERN_FIRST:
+        files = positionals(args, "-e -f -A -B -C -m -d -g -t --glob --type --include --exclude -Pattern -pattern")
+        if name == "findstr":
+            files = [f for f in files if not re.match(r"/[A-Za-z](:.*)?$", f)]
+        if not any(a in ("-e", "-f") or a.lower() == "-pattern" or a.startswith("--regexp") for a in args):
+            files = files[1:]  # the first one is the search pattern or script
+    else:
+        files = positionals(args)
+    return any(SECRET_FILE.match(re.split(r"[\\/]", f)[-1]) and not I18N_KEY.search(f) for f in files)
+
+
+# {program: (options that take a value, subcommands that change what is live)}
+DEPLOYS = {
+    "fly": ("-a --app -c --config", "deploy"),
+    "flyctl": ("-a --app -c --config", "deploy"),
+    "firebase": ("-P --project --only --except --config --token", "deploy"),
+    "helm": ("-n --namespace --kube-context --kubeconfig", "upgrade install uninstall delete"),
+    "kubectl": ("-n --namespace --context --kubeconfig --cluster --user -s --server --token", "apply"),
+    "oc": ("-n --namespace --context --kubeconfig --cluster --user -s --server --token", "apply"),
+    "pulumi": ("-s --stack -C --cwd", "up update destroy"),
+    "cdk": ("--profile --app -a -c --context", "deploy destroy"),
+}
+
+
+def deploys(name, args):
+    if dry_run(args):
+        return False
+    if name == "vercel":
+        return bool({"--prod", "--production", "--target=production"} & set(args)) or (
+            "--target" in args[:-1] and args[args.index("--target") + 1] == "production")
+    valued, verbs = DEPLOYS.get(name, ("", ""))
+    return bool(set(positionals(args, valued)[:1]) & set(verbs.split()))
+
+
+def tool_reason(name, args):
+    """The reason to ask for one program call other than a database client."""
+    if name in READERS:
+        if any(PROC_ENV.match(a) for a in args):
+            return "printing environment variables"
+        return "reading a secret file" if secret_read(name, args) else None
+    if name == "printenv":
+        asked = positionals(args)
+        if not {"--help", "--version"} & set(args) and (
+                not asked or any(re.search(r"(?i)key|token|secret|passw|credential|url|dsn|pwd", a)
+                                 and a not in ("PWD", "OLDPWD") for a in asked)):
+            return "printing environment variables"
+    if name == "env" and not {"--help", "--version"} & set(args):
+        return "printing environment variables"  # resolve() only returns env when it runs no command
+    if name == "set" and not args:
+        return "printing environment variables"  # `set -e` and `set X=1` have arguments
+    if name in ("export", "declare", "typeset") and all(a.startswith("-") for a in args):
+        flags = "".join(args)
+        if not args or "p" in flags or (name != "export" and "x" in flags):
+            return "printing environment variables"
+    if name in ("get-childitem", "gci", "ls", "dir", "get-item", "gi") and any(ENV_DRIVE.match(a) for a in args):
+        return "printing environment variables"
+    if re.match(r"\[(system\.)?environment\]::getenvironmentvariables$", name):
+        return "printing environment variables"
+    if {"--help", "-h"} & set(args):
+        return None
+    verbs = positionals(args)
+    if name in ("rails", "rake") and any(re.match(r"db:(drop|reset|migrate:reset)(:\w+)?$", v) for v in verbs):
+        return "resetting the database"
+    django = [name, *args]
+    if re.match(r"(python[\d.]*|py|manage\.py|django-admin)$", name) and any(
+            program(a) in ("manage.py", "django-admin") and django[k + 1:k + 2] == ["flush"]
+            for k, a in enumerate(django)):
+        return "resetting the database"
+    if name == "supabase" and positionals(args, "--workdir --profile")[:2] == ["db", "reset"]:
+        return "resetting the database"
+    if deploys(name, args):
+        return "deploying"
+    if name == "prisma":
+        verbs = positionals(args, "--schema")[:2]
+        if verbs == ["migrate", "reset"] or (verbs == ["db", "push"] and "--force-reset" in args):
+            return "resetting the database"
+    if name == "alembic" and "downgrade" in positionals(args, "-c -n -x -m --config --name") and "--sql" not in args:
+        return "database downgrade"
+    if name in ("terraform", "tofu", "terragrunt"):
+        verbs = positionals(args)
+        if verbs[:1] in (["run"], ["run-all"]):
+            verbs = verbs[1:]
+        flags = {"-destroy", "--destroy", "-destroy=true", "--destroy=true"}
+        if verbs[:1] == ["destroy"] or (verbs[:1] == ["apply"] and flags & set(args)):
+            return "terraform destroy"
+    if name in ("kubectl", "oc") and not dry_run(args):
+        valued = ("-n --namespace --context --kubeconfig --cluster --user -s --server --as --as-group "
+                  "--token --request-timeout -v")
+        if positionals(args, valued)[:1] == ["delete"]:
+            return "kubectl delete"
+    if name in ("docker", "podman"):
+        if positionals(args, "-H --host --context -c -l --log-level")[:2] == ["system", "prune"] and any(
+                a in ("--all", "--all=true") or re.match(r"-[a-z]*a[a-z]*$", a) for a in args):
+            return "docker system prune -a"
+    if name in ("npm", "pnpm", "yarn", "bun") and not dry_run(args):
+        verbs = positionals(args, "-w --workspace --prefix --filter -C --dir --registry --userconfig")
+        if verbs[:1] == ["workspace"]:
+            verbs = verbs[2:]
+        if verbs[:1] == ["publish"] or verbs[:2] == ["npm", "publish"]:
+            return "publishing a package"
+    if name == "twine" and positionals(args, "--config-file")[:1] == ["upload"]:
+        return "publishing a package"
+    if name in ("uv", "poetry", "cargo", "gem") and not dry_run(args):
+        verbs = [v for v in positionals(args, "--directory --project --manifest-path --config -C")
+                 if not v.startswith("+")]  # cargo +nightly
+        if verbs[:1] == ["push" if name == "gem" else "publish"]:
+            return "publishing a package"
+    return None
+
+
+def nested_code(name, args, fed):
+    """Text this program runs as shell commands, or None."""
+    if name in SHELLS:
+        for k, a in enumerate(args):
+            if name in ("pwsh", "powershell") and a.lower() in ("-c", "-command"):
+                return " ".join(args[k + 1:])
+            if name == "cmd" and a.lower() in ("/c", "/k", "//c", "//k"):
+                return " ".join(args[k + 1:])
+            if re.match(r"-[a-z]*c$", a):
+                return "".join(args[k + 1:k + 2])
+        return fed if all(a.startswith("-") for a in args) else None
+    if name in ("eval", "iex", "invoke-expression", "watch"):
+        return " ".join(args)
+    if name == "trap":
+        return "".join(args[:1])
+    if name == "ssh":
+        rest = list(args)
+        while rest and rest[0].startswith("-"):
+            del rest[:2 if rest[0] in ("-i", "-p", "-o", "-l", "-J", "-F", "-L", "-R") else 1]
+        return " ".join(rest[1:]) or fed
+    return None
+
+
+def call_reason(name, args, fed, depth):
+    """The reason to ask for one program call, including shell text it runs."""
+    if name in DB_CLIENTS and destructive_sql(args + fed):
+        return "destructive SQL"
+    if name == "dropdb" and "--help" not in args:
+        return "destructive SQL"
+    if name == "mysqladmin" and "drop" in positionals(args):
+        return "destructive SQL"
+    reason = tool_reason(name, args)
+    code = nested_code(name, args, "\n".join(fed))
+    if not reason and code and depth < 5:
+        reason = scan(code, depth + 1)
+    return reason
+
+
+def scan(command, depth=0):
+    pipelines = []
+    parse(command, pipelines)
+    for pipeline in pipelines:
+        upstream = []  # text the earlier stages of the pipe send on
+        for words, stdin in pipeline:
+            name, args = resolve(words)
+            calls = [(name, args)]
+            if name in ("docker", "podman", "docker-compose", "kubectl", "oc") and {"exec", "run"} & set(args):
+                # a container or volume may be called "mysql" or "sh" too, so every such word is tried
+                calls += [(program(a), args[k + 1:]) for k, a in enumerate(args)
+                          if program(a) in DB_CLIENTS | SHELLS][:20]
+            for called, rest in calls:
+                reason = call_reason(called, rest, stdin + upstream, depth)
+                if reason:
+                    return reason
+            upstream += stdin
+            if name in ("echo", "printf", "write-output"):
+                upstream.append(" ".join(args))
+            elif len(words) == 1:  # PowerShell: "text" | program
+                upstream.append(words[0])
+    return None
+
+
 def check(command):
     # An interpreter named only inside a heredoc body does not run that text, but one in a
     # quoted string may (tmux 'bash -c ...', | "sh"), and $( or ` inside quotes can nest
@@ -195,7 +641,7 @@ def check(command):
             if pattern == ASK[0][0] and temp_only(command):
                 continue  # plain rm -r on temp folders only
             return reason
-    return None
+    return scan(command)
 
 
 def main():

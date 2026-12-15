@@ -3,10 +3,10 @@
 ## 1. 설치 (1분)
 Claude Code와 Python 3, git이 필요하다. Windows는 [Git for Windows](https://git-scm.com/download/win)도 설치한다. Claude Code 입력창에 한 줄씩 넣는다:
 ```text
-/plugin marketplace add nkangmin/claude-code-starter-kit
+/plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-starter-kit
+/plugin install starter-kit@claude-code-workbench
 ```
 그다음 새 세션을 연다.
 

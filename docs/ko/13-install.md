@@ -26,9 +26,9 @@ python3 install.py --check
 ## 플러그인 (훅, 규칙, 에이전트, 스킬)
 `install.py` 대신 Claude Code 플러그인으로 설치할 수 있다:
 ```text
-/plugin install starter-kit --marketplace nkangmin/claude-code-starter-kit
+/plugin install starter-kit --marketplace nkangmin/claude-code-workbench
 ```
-셸에서는 `claude plugin marketplace add nkangmin/claude-code-starter-kit` 뒤 `claude plugin install starter-kit@claude-code-starter-kit`.
+셸에서는 `claude plugin marketplace add nkangmin/claude-code-workbench` 뒤 `claude plugin install starter-kit@claude-code-workbench`.
 
 - 훅: 명령 가드, 읽기·Grep 상한, 테스트·빌드 출력 자르기, 반복 실패 넛지, 컨텍스트 알림, 모호한 요청 확인, 압축 뒤 진행 파일 다시 넣기([hooks.json](../../setup/hooks/hooks.json)).
 - 규칙: 플러그인의 `CLAUDE.md`는 불러지지 않으므로 SessionStart 훅이 짧은 규칙을 넣는다. `install.py`가 이미 넣었으면 조용히 있는다.
@@ -73,6 +73,9 @@ python3 install.py --check
 
 ## `--stop-gate` (선택)
 [playbook_stop.py](../../setup/hooks/playbook_stop.py)를 더한다. 턴에서 코드 파일(`.md`, `.json` 같은 메모 제외)을 고치고 마지막 수정 뒤 명령을 하나도 안 돌렸으면, 확인을 돌리거나 검증 안 한 것을 말하라고 한 번 묻는다. 두 번 연속 막지는 않는다(`stop_hook_active`). 드물게 걸리고(아래) 늦을 수 있는 기록으로 판단해서 기본값이 아니다.
+
+## `--modes` (선택)
+`/coding`, `/document`, `/research`, `/data`, `/mode-undo`, `/mode-reset`과 스크립트 `mode_backup.py`를 `~/.claude/skills`에 복사한다. `--check`가 비교하고 `--uninstall`이 지운다. 모드 전환은 바꾸기 전에 `~/.claude/mode-backup.json`에 기록하고(이전 기록은 `mode-backup.history/`), 끈 스킬은 `skills-off/`로 옮기며, 이미 있는 폴더는 덮어쓰지 않는다. `--uninstall`은 이 기록과 옮긴 스킬을 그대로 두므로 먼저 `/mode-reset`을 실행한다.
 
 ## `--agents` (선택)
 [templates/basic](../../templates/basic)의 작업 크기별 팀을 `~/.claude`에 복사해 모든 프로젝트에서 쓰게 한다: `agents/chief-orchestrator.md`, `architect.md`, `debugger.md`, `guide.md`([22](22-orchestrator.md)), `agents/scout.md`(haiku), `agents/implementer.md`(sonnet), `agents/reviewer.md`(sonnet, 위험한 diff에는 opus), `agents/web-reader.md`(sonnet, 웹 페이지에서 답만 돌려줌), `/orchestrate`, `/start`, `/safe-ask`, `/handoff`, `/kit-init`, `/hf-models` 스킬. `/document`와 `/coding` 명령은 https://github.com/nkangmin/claude-code-usage-line-mode 로 옮겼다(플러그인 `usage-line-mode`, `claude plugin install usage-line-mode@claude-code-usage-line-mode`로 설치). 훅처럼 매니페스트에 기록되고, `--check`가 수정을 보고하며 `--uninstall`이 지운다. 프로젝트에 같은 이름의 에이전트가 있으면 그쪽이 이긴다. [12](12-model-selection.md) 참고.

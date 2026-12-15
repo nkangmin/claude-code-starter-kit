@@ -1,4 +1,4 @@
-# Claude Code Starter Kit
+# Claude Code Workbench
 
 **English** | [한국어](README.ko.md)
 
@@ -28,10 +28,10 @@ flowchart LR
 Needs Python 3, git and Claude Code ([install guide](https://code.claude.com/docs/en/setup)). On Windows type `py` where you see `python3`.
 
 ```bash
-git clone https://github.com/nkangmin/claude-code-starter-kit
+git clone https://github.com/nkangmin/claude-code-workbench
 ```
 ```bash
-cd claude-code-starter-kit
+cd claude-code-workbench
 ```
 Preview (writes nothing):
 ```bash
@@ -50,12 +50,14 @@ python3 install.py --uninstall
 ```
 Read [what it changes](docs/en/13-install.md) first.
 
+**Work modes** (opt-in, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research` and `/data` turn off the plugins and skills a task does not need, after showing the plan and asking once; nothing is uninstalled. They use a built-in preset and search the web only with `--refresh`. `/mode-undo` undoes the last switch, `/mode-reset` returns to the state before the first one, and `--dry-run` writes nothing. The active mode is kept in `~/.claude/mode`; in document, research and data modes the plugin's session hook adds only the non-coding rules.
+
 **As a plugin** (macOS, Linux, and Windows with Git Bash; do not combine with `install.py`). Hooks, core rules, agents and skills:
 ```text
-/plugin marketplace add nkangmin/claude-code-starter-kit
+/plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-starter-kit
+/plugin install starter-kit@claude-code-workbench
 ```
 
 ### What the plugin runs, and its limits
@@ -96,12 +98,15 @@ git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 | Folder | What it is |
 |---|---|
 | [setup/](setup) | What `install.py` puts in `~/.claude`: rules (`CLAUDE.en.md`, `CLAUDE.ko.md`) and [hooks](setup/hooks); also the plugin root (its agents and skills are copies of templates/basic, kept equal by a test) |
-| [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, chief-orchestrator, scout, architect, implementer, debugger, reviewer, web-reader and guide agents ([22](docs/en/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models) skills |
+| [templates/basic](templates/basic) | Any project: short `CLAUDE.md`, safe `settings.json`, chief-orchestrator, scout, architect, implementer, debugger, reviewer, web-reader and guide agents ([22](docs/en/22-orchestrator.md)), `/start`, `/safe-ask`, `/orchestrate`, `/handoff` and `/kit-init` (writes a short CLAUDE.md with commands it actually ran), and `/hf-models` (find, compare and load Hugging Face models), `/idea` (plan a rough idea), `/fix` (fix an error and prove it) and `/check` (review changes before saving) skills |
 | [templates/agent-pipeline](templates/agent-pipeline) | Multi-agent pipelines: role agents, code veto, JSON handoff, unattended runs |
-| [tools/](tools) | Measure and check: token report, guard replay, session replay, eval runner, docs checker |
+| [templates/high-risk](templates/high-risk) | Money, orders, migrations and deploys: dry run by default, typed confirmation, limits enforced in code |
+| [tools/](tools) | Measure and check: diagnostics, token report, guard replay, session replay, eval runner, copy sync, docs checker |
 | [evals/](evals) | 9 small coding tasks (5 hard) with hidden tests, plus 5 onboarding, L1, L2 and L3 [scenarios](evals/README.md), for comparing setups |
 | [docs/en](docs/en), [docs/ko](docs/ko) | The guide, in English and Korean |
 | [tests/](tests) | Unit tests for all of the above |
+
+Check where tokens go (read-only): `python3 tools/diagnose.py --days 7`. After editing agents or skills in `templates/basic/.claude`: `python3 tools/sync_copies.py --apply`.
 
 ## Find what you need
 | Problem | Read |
