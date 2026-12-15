@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -63,7 +64,7 @@ class Doctor(unittest.TestCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         group = data["hooks"]["PreToolUse"][0]
         copy = json.loads(json.dumps(group))
-        copy["hooks"][0]["command"] = "/fake/venv/python"
+        copy["hooks"][0]["command"] = re.sub(r'^("[^"]*"|\S+)', "/fake/venv/python", copy["hooks"][0]["command"])
         data["hooks"]["PreToolUse"].append(copy)
         put(path, data)
         fails = self.lines("FAIL")

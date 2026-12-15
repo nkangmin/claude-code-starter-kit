@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import re
 import os
 import shutil
 import stat
@@ -492,10 +493,13 @@ class Hooks(unittest.TestCase):
         tested = self.log(ask, use("Edit", file_path="a.py"), use("Bash", command="pytest"))
         notes = self.log(ask, use("Edit", file_path="README.md"))
         earlier = self.log(use("Edit", file_path="a.py"), ask, use("Read", file_path="a.py"))
-        self.assertEqual(json.loads(self.call("playbook_stop.py", {"transcript_path": code}))["decision"], "block")
-        self.assertEqual(self.call("playbook_stop.py", {"transcript_path": code, "stop_hook_active": True}), "")
+        cfg = Path(tempfile.mkdtemp())  # an empty config dir: the live ~/.claude mode must not leak in
+        self.addCleanup(shutil.rmtree, cfg)
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg))
+        self.assertEqual(json.loads(self.call("playbook_stop.py", {"transcript_path": code}, env))["decision"], "block")
+        self.assertEqual(self.call("playbook_stop.py", {"transcript_path": code, "stop_hook_active": True}, env), "")
         for path in (tested, notes, earlier):
-            self.assertEqual(self.call("playbook_stop.py", {"transcript_path": path}), "")
+            self.assertEqual(self.call("playbook_stop.py", {"transcript_path": path}, env), "")
 
     def test_compact_reinjects_progress_file_only(self):
         folder = Path(tempfile.mkdtemp())
@@ -624,7 +628,7 @@ class Robustness(unittest.TestCase):
         data = read(path)
         first = data["hooks"]["PreToolUse"][0]
         second = json.loads(json.dumps(first))
-        second["hooks"][0]["command"] = "/fake/other/python"
+        second["hooks"][0]["command"] = re.sub(r'^("[^"]*"|\S+)', "/fake/other/python", second["hooks"][0]["command"])
         data["hooks"]["PreToolUse"].append(second)
         path.write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(run(self.dir, "--check"), 1)
