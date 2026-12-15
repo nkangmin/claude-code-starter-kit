@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -103,16 +104,39 @@ def is_yes(prompt):
     return first in YES_WORDS or (bool(first) and first[0] in YES_REPEAT and set(first) == {first[0]})
 
 
-REQUEST = re.compile(r"\b(?:please|can\s+you|could\s+you|build|implement|add|fix|refactor|rewrite|create|make|change|remove|delete)\b|해\s*줘|해\s*주세요|해줄래|만들|구현|고쳐|수정|리팩토링|바꿔|추가|삭제", I)
-ASKING = re.compile(r"^\s*(?:what(?:'s|\s+is|\s+are)|why|how\s+(?:does|do|is)|explain)\b|뭐야|뭔가요|뭐예요|설명|알려\s*줘", I)
+IMPERATIVE = re.compile(
+    r"(?:해|만들어|고쳐|구현해|바꿔|추가해|수정해|짜|써|붙여|연동해|개발해)\s*(?:줘|줄래|주라|주세요|주실|줄\s*수)"
+    r"|(?:하자|합시다)(?![가-힣])"
+    r"|\b(?:please|pls|can\s+you|could\s+you|would\s+you|will\s+you)\b"
+    r"|(?:^|[.!?]\s+)(?:implement|add|build|create|fix|set\s?up|integrate|migrate|refactor|rewrite|remove|delete|change)\b", I)
+QUESTION = re.compile(r"^\s*(?:what(?:'s|\s+is|\s+are)|why|how|explain)\b"
+                      r"|뭐야|뭔가요|뭐예요|설명|알려\s*줘|어떻게|원리|방법|왜|어떤", I)
+
+
+CLAUSE = re.compile(r"[^.!?？。;,，—–\n]+[.!?？。;,，—–\n]*")
+Q_CLAUSE = re.compile(r"^\s*(?:what(?:'s|\s+is|\s+are)|why|how|explain)\b|뭐야|뭔가요|뭐예요|어떻게|알려\s*줘|원리", I)
+BARE = re.compile(
+    r"(?:^|\s)(?:구현|추가|수정|연동|개발|작성|삭제|변경|적용|구축|설계)?해(?![가-힣])|(?:만들어|고쳐|바꿔|붙여)(?![가-힣])"
+    r"|\b(?:implement|add|build|integrate|refactor|migrate|fix|create|rewrite|remove|delete|change|set\s?up"
+    r"|need\s+to|we\s+need|i\s+need|please)\b", I)
 
 
 def asking(text):
-    """A plain question about a topic (not a request to change something): it must not arm the guard."""
+    """A pure question about a topic (not a request to change something): it must not arm the guard.
+    Any clause (any position) that is an imperative or delegation and is not itself a question makes the
+    whole prompt a change request; when unsure the guard arms."""
     text = text[:4000]
-    if REQUEST.search(text):
+    if IMPERATIVE.search(text):
         return False
-    return text.rstrip().endswith(("?", "？")) or bool(ASKING.search(text))
+    question = False
+    for clause in CLAUSE.findall(text):
+        body = clause.strip()
+        asked = body.endswith(("?", "？")) or bool(Q_CLAUSE.search(body))
+        if asked:
+            question = True
+        elif BARE.search(body):
+            return False
+    return question or text.rstrip().endswith(("?", "？")) or bool(QUESTION.search(text))
 
 
 NO = re.compile(r"아니|안\s*돼|하지\s*마|말아|취소|중지|멈춰|\b(?:no|nope|don'?t|do\s+not|stop|cancel|wait|not)\b", I)
@@ -154,25 +178,148 @@ def arm(folder, key, data, keep_approved=False):
         size = os.path.getsize(data["transcript_path"])
     except (OSError, KeyError, TypeError):
         size = 0
-    state = {"arm_offset": size, "turn_files": []}
+    state = {"arm_offset": size, "armed_at": time.time(), "turn_files": []}
     if keep_approved:
         state["approved"] = True
-    save(os.path.join(folder, "orch-%s.json" % key), state)
+    from playbook_state import locked
+    path = os.path.join(folder, "orch-%s.json" % key)
+    with locked(path):
+        save(path, state)
 
 
 def reset_turn(folder, key, prompt):
     """New turn: clear the file count; a short yes after a deny approves. True when this prompt approved."""
     prompt = prompt[:4000]
     path = os.path.join(folder, "orch-%s.json" % key)
-    if not os.path.isfile(path):
-        return False
-    state = load(path)
-    yes = bool(state.get("pending")) and is_yes(prompt) and not NO.search(prompt)
-    if yes:
-        state["approved"] = True
-    state.update(turn_files=[], pending=False)
-    save(path, state)
+    from playbook_state import locked
+    with locked(path):
+        state = load(path)  # a missing file starts an empty state: the guard still needs last_user_prompt_at
+        yes = bool(state.get("pending")) and is_yes(prompt) and not NO.search(prompt)
+        # One "응" answers one question. When the router also offered a mode switch (pending_mode), that
+        # "응" belongs to the switch only and must not also approve the orchestrate deny.
+        if yes and isinstance(load(os.path.join(folder, "router-%s.json" % key)).get("pending_mode"), str):
+            yes = False
+        if yes:
+            state["approved"] = True
+        state.update(turn_files=[], pending=False, last_user_prompt_at=time.time())
+        save(path, state)
     return yes
+
+
+_WM = r"(?:코딩|문서|리서치|조사|데이터|작업|work)"
+_START = r"^\s*(?:방금\s*|아까\s*|지금\s*)?"  # bare "모드" counts only as the whole short command
+_RESET_KO = r"(?:초기화|리셋)"
+_UNDO_KO = r"(?:취소|되돌|원복)"
+RESET_MODE = re.compile(
+    r"(?:%(wm)s\s*모드.{0,10}%(r)s|%(r)s.{0,8}%(wm)s\s*모드|%(st)s모드.{0,10}%(r)s|%(st)s%(r)s.{0,8}모드)"
+    r"|\breset\s+(?:the\s+|my\s+)?mode(?:\s+(?:switch|change))?\b" % dict(wm=_WM, r=_RESET_KO, st=_START), I)
+UNDO_MODE = re.compile(
+    r"(?:%(wm)s\s*모드.{0,10}%(u)s|%(u)s.{0,8}%(wm)s\s*모드|%(st)s모드.{0,10}%(u)s|%(st)s(?:취소|되돌려|원복).{0,8}모드)"
+    r"|\b(?:undo|revert)\s+(?:the\s+|my\s+)?(?:last\s+)?mode(?:\s+(?:switch|change))?\b" % dict(wm=_WM, u=_UNDO_KO, st=_START), I)
+MODE_WORDS = {"코딩": "coding", "문서": "document", "리서치": "research", "조사": "research", "데이터": "data",
+              "coding": "coding", "document": "document", "research": "research", "data": "data"}
+SWITCH_MODE = re.compile(
+    r"(코딩|문서|리서치|조사|데이터)\s*모드\s*(?:로|를|으로)?\s*(?:바꿔|바꾸|바꿀|전환|변경|넘어|옮겨|해\s*줘|해\s*주세요)"
+    r"|\b(?:switch|change|go|move)\s+(?:me\s+)?(?:to|into)\s+(coding|document|research|data)\s+mode\b", I)
+CATALOG = re.compile(
+    r"(?:스킬|플러그인|에이전트|skills?|plugins?).{0,12}(?:목록|리스트|뭐가|뭐\s*있|켜져|보여|list)"
+    r"|카탈로그|\bcatalog\b|\bshow\s+(?:me\s+)?(?:my\s+|the\s+)?(?:skills|plugins)\b", I)
+VISUAL = re.compile(r"열어|열기|화면|브라우저|눈으로|html|\bopen\b|visual", I)
+HANDOFF = re.compile(
+    r"작업\s*메모.{0,8}(?:남겨|저장|써|적어)|인수\s*인계|핸드\s*오프|\bhand-?off\b"
+    r"|\b(?:save|write|leave)\s+(?:my\s+|the\s+)?(?:session|work)\s+notes\b|session\s+notes\s+for\s+tomorrow", I)
+HANGUL = re.compile(r"[가-힣]")
+
+
+def tool_path(name):
+    """skills/mode-undo/<name> next to the hooks dir, else in the config dir, else in the plugin root; None if absent."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = [os.path.join(os.path.dirname(here), "skills", "mode-undo"),
+             os.path.join(config_dir(), "skills", "mode-undo")]
+    if os.environ.get("CLAUDE_PLUGIN_ROOT"):
+        roots.append(os.path.join(os.environ["CLAUDE_PLUGIN_ROOT"], "skills", "mode-undo"))
+    for root in roots:
+        if os.path.isfile(os.path.join(root, name)):
+            return os.path.join(root, name)
+    return None
+
+
+def q(path):
+    import shlex
+    return shlex.quote(path.replace("\\", "/"))  # Git Bash eats backslashes; one POSIX quoting on every OS
+
+
+def lang_of(text):
+    return "ko" if HANGUL.search(text) else "en"
+
+
+def py_cmd():
+    return "python" if os.name == "nt" else "python3"
+
+
+def switch_note(mode, lang):
+    mb = tool_path("mode_backup.py")
+    if not mb or mode not in MODES:
+        return ""
+    mb, py = q(mb), py_cmd()
+    plan = q(os.path.join(config_dir(), "playbook-state", "mode-plan.json"))
+    return ("Router: mode switch to %s. 1) Run `%s %s plan-mode %s --lang %s --save-plan`. 2) Run `%s %s render-cards "
+            "--plan %s --lang %s`. 3) Show the cards and ask the user once before `%s %s apply-plan --plan %s`."
+            % (mode, py, mb, mode, lang, py, mb, plan, lang, py, mb, plan))
+
+
+def command_note(text):
+    """One-line directive for a natural-language mode, catalog or handoff request; "" if none (or its tool is missing)."""
+    lang = lang_of(text)
+    code_task = bool(CODE_TOKEN.search(text) or ACTION.search(text))
+    reset, undo = RESET_MODE.search(text), UNDO_MODE.search(text)
+    # A Korean "모드 ..." phrase in a code request ("다크 모드 초기화 버그 고쳐줘") is a task, not a directive.
+    reset = reset if reset and not (code_task and HANGUL.search(reset.group(0))) else None
+    undo = undo if undo and not (code_task and HANGUL.search(undo.group(0))) else None
+    if reset and undo:
+        return ("Router: the request could mean a reset to the baseline or an undo of the last mode switch. Do not guess: "
+                "ask the user once which one they want, and run nothing until they answer.")
+    if reset or undo:
+        mb = tool_path("mode_backup.py")
+        if not mb:
+            return ""
+        mb, py = q(mb), py_cmd()
+        if reset:
+            return ("Router: reset of the mode to the baseline. Preview with `%s %s reset-exec --dry-run`, confirm once "
+                    "with the user, then run it without --dry-run." % (py, mb))
+        return ("Router: undo of the last mode switch. Preview with `%s %s undo-plan --dry-run`, confirm once with the "
+                "user, then run it without --dry-run." % (py, mb))
+    m = SWITCH_MODE.search(text)
+    if m:
+        return switch_note(MODE_WORDS.get((m.group(1) or m.group(2)).lower(), ""), lang)
+    if CATALOG.search(text):
+        mb = tool_path("mode_backup.py")
+        cr = tool_path("catalog_render.py")
+        if not mb or not cr:
+            return ""
+        extra = " --html --open" if VISUAL.search(text) else ""
+        return "Router: catalog request. Run `%s %s --live --lang %s%s` and show the result." % (py_cmd(), q(cr), lang, extra)
+    if HANDOFF.search(text):
+        return "Router: session notes request. Follow the /handoff skill workflow."
+    return ""
+
+
+def pending_note(folder, key, prompt):
+    """The "응" promise: a short yes right after the mode-switch offer runs the switch; any other prompt drops it."""
+    path = os.path.join(folder, "router-%s.json" % key)
+    if not key or not os.path.isfile(path):
+        return ""
+    from playbook_state import locked
+    with locked(path):
+        state = load(path)
+        target = state.pop("pending_mode", None)
+        if target is None:
+            return ""
+        save(path, state)
+    if isinstance(target, str) and is_yes(prompt) and not NO.search(prompt):
+        return switch_note(target, lang_of(prompt))
+    return ""
+
 
 
 def mode_note(folder, key, prompt):
@@ -181,11 +328,13 @@ def mode_note(folder, key, prompt):
     if not target or not key:
         return None
     path = os.path.join(folder, "router-%s.json" % key)
-    state = load(path)
-    seen = state.get("nudged") if isinstance(state.get("nudged"), list) else []
-    if target in seen:
-        return None
-    save(path, {"nudged": seen + [target]})
+    from playbook_state import locked
+    with locked(path):
+        state = load(path)
+        seen = state.get("nudged") if isinstance(state.get("nudged"), list) else []
+        if target in seen:
+            return None
+        save(path, {"nudged": seen + [target], "pending_mode": target})
     return SWITCH.format(m=target, c=current)
 
 
@@ -212,12 +361,19 @@ def main():
         folder, key = state_dir(), state_key(data.get("session_id"))
         approved = reset_turn(folder, key, prompt) if key else False
         text = prompt.strip()
-        if off or not text or text.startswith(("/", "<")):
+        if off or not text:
             return 0
         text = text[:4000]
+        pend = pending_note(folder, key, text)  # also drops pending_mode on slash commands
+        if text.startswith(("/", "<")):
+            return 0
         l3 = bool(L3.search(text)) and not asking(text)
         if key and l3:
             arm(folder, key, data, approved)
+        direct = pend or command_note(text)
+        if direct:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": direct}}))
+            return 0
         try:
             from playbook_scope import vague
             if not {"scope", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()) and vague(text):  # the scope hook answers; only a large-work phrase also reaches the orchestrator

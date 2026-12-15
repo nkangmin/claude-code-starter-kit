@@ -465,6 +465,53 @@ class Batch(unittest.TestCase):
     def ids(plan, key):
         return {(e["kind"], e["id"]) for e in plan[key]}
 
+    def test_protected_skill_in_off_folder_is_restored_by_a_switch(self):
+        self.item("hf-models", "Hugging Face models", folder="skills-off")
+        self.item("handoff", "Hand off work")
+        plan = self.plan("coding", lang="ko")
+        entry = [e for e in plan["auto_enable"] if e["id"] == "hf-models"][0]
+        self.assertEqual(entry["reason"], "protected restored")
+        self.assertNotIn("handoff", {e["id"] for e in plan["auto_enable"] + plan["auto_disable"]})
+        code, out = self.mb("apply-plan", data=plan)
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.root / "skills" / "hf-models" / "SKILL.md").exists())
+        self.assertFalse((self.root / "skills-off" / "hf-models").exists())
+        code, cards = self.mb("render-cards", "--from-plan", "coding", "--lang", "ko", "--project-dir", str(self.project))
+        self.assertEqual(code, 0, cards)
+
+    def test_live_cards_command(self):
+        self.item("hf-models", "Hugging Face models", folder="skills-off")
+        self.item("handoff", "Hand off work")
+        before = sorted(str(p) for p in self.root.rglob("*"))
+        out_html = self.fake / "live.html"
+        code, out = self.mb("live-cards", "--lang", "en", "--html", str(out_html))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["count"], 2)
+        self.assertIn("[Off]", out["cards"])
+        page = out_html.read_text(encoding="utf-8")
+        self.assertIn('id="search"', page)
+        self.assertIn('data-status="off"', page)
+        self.assertEqual(before, sorted(str(p) for p in self.root.rglob("*")))
+
+    def test_cards_html_have_mode_badge_and_exact_counters(self):
+        import re
+        self.item("hf-models", "Hugging Face models", folder="skills-off")
+        self.item("handoff", "Hand off work")
+        (self.root / "mode").write_text("coding\n", encoding="utf-8")
+        live = self.fake / "live2.html"
+        code, out = self.mb("live-cards", "--lang", "en", "--html", str(live))
+        self.assertEqual(code, 0, out)
+        page = live.read_text(encoding="utf-8")
+        self.assertIn('id="mode-badge"', page)
+        self.assertNotIn('data-kind="mode"', page)
+        nums = [int(n) for n in re.findall(r'id="count-(?:on|off|plugin)">[^<]*?(\d+)<', page)]
+        self.assertEqual(nums[0] + nums[1], page.count('class="card"'))
+        plan_html = self.fake / "plan.html"
+        code, out = self.mb("render-cards", "--from-plan", "coding", "--lang", "en", "--project-dir", str(self.project),
+                            "--html", str(plan_html))
+        self.assertEqual(code, 0, out)
+        self.assertIn('id="mode-badge"', plan_html.read_text(encoding="utf-8"))
+
     def test_plan_mode_sorts_everything_and_installs_nothing(self):
         self.seed()
         (self.project / "CLAUDE.md").write_text("we use mystery daily", encoding="utf-8")

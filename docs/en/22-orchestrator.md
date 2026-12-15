@@ -32,7 +32,7 @@ Size comes from uncertainty, coupling, blast radius and cost against benefit (fi
 - Fan out only independent parts, about sqrt(parallel share / coordination cost) `implementer`s and never more than 4.
 - On failure `debugger` works from the failure log and related code only. The same part failing twice stops retries in that context (a fresh `debugger` gets only the error tail and path:line), then escalates (haiku to sonnet; sonnet to an opus `architect`/`reviewer` diagnosis); if that fails, it stops and asks. Escalations and open risks go in `PLAN.md`, or `PROGRESS.md` without a plan.
 - A subagent cannot wait for your approval, so `chief-orchestrator` run as a subagent returns `NEEDS_APPROVAL` with the plan.
-- Two hooks back this up ([13](13-install.md)). `playbook_orchestrate_guard.py` denies, once per session for each kind, an edit to a high-risk path (auth, login, payment, migration, schema, deploy, security and similar) or the 3rd distinct code file in a turn, unless the transcript shows a `PLAN.md`, your approval or a `chief-orchestrator`/`architect` run; `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` and tests are exempt, and any error allows the edit. `playbook_router.py` points plain-language prompts at `/idea`, `/fix`, `/check`, `/hf-models` or `chief-orchestrator`, and stays silent on slash commands and normal prompts. Turn them off with `PLAYBOOK_DISABLED_HOOKS=orchestrate` or `router`.
+- Two hooks back this up ([13](13-install.md)). `playbook_orchestrate_guard.py` denies, and keeps denying until a plan, approval or orchestrator run exists, an edit to a high-risk path (auth, login, payment, migration, schema, deploy, security and similar) or the 3rd distinct code file in a turn, unless the transcript shows a `PLAN.md`, your approval or a `chief-orchestrator`/`architect` run; `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md` and tests are exempt, and any error allows the edit. `playbook_router.py` points plain-language prompts at `/idea`, `/fix`, `/check`, `/hf-models` or `chief-orchestrator`, and stays silent on slash commands and normal prompts. Turn them off with `PLAYBOOK_DISABLED_HOOKS=orchestrate` or `router`.
 - The guard keeps denying until a `PLAN.md`, a `chief-orchestrator`/`architect` call after the deny, or your yes. A new L3 prompt re-arms it, and subagents of an orchestrated session are exempt. The router checks L3 first, has a tighter `/idea` trigger, and accepts a yes-reply with a few extra words. Limits: Bash writes bypass the edit hooks, and a `PLAN.md` that Claude writes itself counts as a plan.
 
 ## By work mode
@@ -46,7 +46,7 @@ The team depends on the mode in `~/.claude/mode`. L3 gates apply in every mode.
 | research | parallel `web-reader`s (10 lines, cited), then the orchestrator synthesizes |
 | data | profile first, `implementer` writes a saved read-only analysis script, `reviewer` checks method |
 
-Coding agents per mode: coding keeps all on; data keeps `implementer` and `debugger`; document keeps `implementer`; research parks all three in `agents-off/`.
+Coding agents per mode: coding keeps all on; data keeps `implementer` and `debugger`; document keeps `implementer`; research moves all three to `agents-off/` in the same plan you confirm.
 
 ## Hugging Face work
 

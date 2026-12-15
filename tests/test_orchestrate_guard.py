@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tempfile
 import unittest
 import unittest.mock
@@ -167,6 +168,93 @@ class Guard(unittest.TestCase):
         (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
         self.assertIsNone(self.run_hook("auth/login.py"))
         self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_plan_written_after_the_stop_is_held_until_the_user_answers(self):
+        self.assertIn("chief-orchestrator", self.run_hook("auth/login.py")["permissionDecisionReason"])
+        self.assertIsInstance(json.loads(self.state_file().read_text())["denied_at"], float)
+        (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
+        why = self.run_hook("auth/login.py")["permissionDecisionReason"]
+        self.assertEqual(why, "PLAN.md was just written after the stop. Show the plan to the user in plain language "
+                              "and wait for their OK before editing code.")
+        self.assertFalse(json.loads(self.state_file().read_text()).get("approved"))
+        self.assertIsNotNone(self.run_hook("auth/login.py"))  # still held
+        for name in ("PLAN.md", "tests/test_a.py", "PROGRESS.md"):
+            self.assertIsNone(self.run_hook(name))
+        state = json.loads(self.state_file().read_text())  # the router clears pending on the next prompt
+        self.assertTrue(state["pending"])  # a fresh-plan deny re-arms pending for the next "yes"
+        state.update(pending=False, last_user_prompt_at=time.time() + 10)  # a non-yes prompt: still not approved
+        self.state_file().write_text(json.dumps(state))
+        self.assertIn("PLAN.md was just written", self.run_hook("auth/login.py")["permissionDecisionReason"])
+        sys.path.insert(0, str(HOOKS))
+        import playbook_router as router
+        self.assertTrue(router.reset_turn(str(self.state), self.sid, "응"))  # only the user's yes approves
+        self.assertIsNone(self.run_hook("auth/login.py"))
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_plan_written_after_a_new_user_prompt_is_held_until_next_prompt(self):
+        sys.path.insert(0, str(HOOKS))
+        import playbook_router as router
+        self.assertIsNotNone(self.run_hook("auth.py"))
+        router.reset_turn(str(self.state), self.sid, "계획부터 써줘")  # clears pending, as every prompt does
+        self.assertIsInstance(json.loads(self.state_file().read_text())["last_user_prompt_at"], float)
+        (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
+        why = self.run_hook("auth.py")["permissionDecisionReason"]
+        self.assertIn("PLAN.md was just written", why)
+        self.assertFalse(json.loads(self.state_file().read_text()).get("approved"))
+        state = json.loads(self.state_file().read_text())  # a later user prompt (seconds after the plan)
+        state.update(pending=False, last_user_prompt_at=state["last_user_prompt_at"] + 10)  # the router's reset
+        self.state_file().write_text(json.dumps(state))
+        self.assertIn("PLAN.md was just written", self.run_hook("auth.py")["permissionDecisionReason"])  # a no is no OK
+        self.assertTrue(router.reset_turn(str(self.state), self.sid, "응"))
+        self.assertIsNone(self.run_hook("auth.py"))
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_fresh_plan_rearms_pending_after_router_cleared_it(self):
+        self.run_hook("auth.py")
+        state = json.loads(self.state_file().read_text())
+        state.update(pending=False, last_user_prompt_at=time.time() - 5)  # revision turn: router cleared pending
+        self.state_file().write_text(json.dumps(state))
+        (self.root / "PLAN.md").write_text("plan v2", encoding="utf-8")
+        self.assertIn("PLAN.md was just written", self.run_hook("auth.py")["permissionDecisionReason"])
+        self.assertIs(json.loads(self.state_file().read_text())["pending"], True)
+
+    def test_plan_after_arm_without_any_deny_is_fresh(self):
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"arm_offset": 0, "armed_at": time.time(), "turn_files": []}))
+        (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
+        self.assertIn("PLAN.md was just written", self.run_hook("auth.py")["permissionDecisionReason"])
+        self.assertIs(json.loads(self.state_file().read_text())["pending"], True)
+
+    def test_plan_older_than_arm_passes(self):
+        plan = self.root / "PLAN.md"
+        plan.write_text("plan", encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(plan, (old, old))
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"arm_offset": 0, "armed_at": time.time(), "turn_files": []}))
+        self.assertIsNone(self.run_hook("auth.py"))
+
+    def test_plan_written_after_the_stop_passes_once_user_approved(self):
+        self.run_hook("auth/login.py")
+        (self.root / "PLAN.md").write_text("plan", encoding="utf-8")
+        self.assertIsNotNone(self.run_hook("auth/login.py"))
+        state = json.loads(self.state_file().read_text())
+        state.update(approved=True, pending=False)
+        self.state_file().write_text(json.dumps(state))
+        self.assertIsNone(self.run_hook("auth/login.py"))
+
+    def test_plan_older_than_the_stop_passes(self):
+        plan = self.root / "PLAN.md"
+        plan.write_text("plan", encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(plan, (old, old))
+        self.state.mkdir()
+        self.state_file().write_text(json.dumps({"pending": True, "denied": ["A"], "denied_at": time.time()}))
+        self.assertIsNone(self.run_hook("auth/login.py"))
+        self.assertTrue(json.loads(self.state_file().read_text())["approved"])
+
+    def test_state_update_is_locked(self):
+        self.assertIn("with locked(", HOOK.read_text(encoding="utf-8"))
 
     def test_plan_md_at_git_root(self):
         (self.root / ".git").mkdir()

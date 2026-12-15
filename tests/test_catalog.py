@@ -62,6 +62,16 @@ class Safety(unittest.TestCase):
         for b in bad:
             self.assertFalse(cr.svg_is_safe(b), b)
 
+    def test_svg_unterminated_tag(self):
+        bad = [
+            '<svg><rect/><img src=x onerror=alert(1) x="</svg>',
+            '<svg viewBox="0 0 1 1"><rect/><rect x="a<b"/></svg>',
+            '<svg viewBox="0 0 1 1"><rect/></svg><',
+        ]
+        for b in bad:
+            self.assertFalse(cr.svg_is_safe(b), b)
+        self.assertTrue(cr.svg_is_safe('<svg viewBox="0 0 48 48"><path d="M0 0"/></svg>'))
+
     def test_xss_html(self):
         cat = {"evil": {"id": "evil", "kind": "skill", "icon_badge": "<b>", "color": "red;}</style><script>",
                         "icon_svg": '<svg viewBox="0 0 48 48"><script>alert(2)</script></svg>',
@@ -130,7 +140,7 @@ class Terminal(unittest.TestCase):
                 out = os.path.join(d, "o.html")
                 import io, contextlib
                 with contextlib.redirect_stdout(io.StringIO()):
-                    cr.main(["--lang", "en", "--html", out])
+                    cr.main(["--demo", "--lang", "en", "--html", out])
                 self.assertTrue(os.path.exists(out))
             op.assert_not_called()
 
@@ -209,11 +219,11 @@ class Upgrade(unittest.TestCase):
         evil = '"><script>alert(9)</script>'
         items = [{"id": "check", "kind": "skill", "name": "check", "status": "on"},
                  {"id": evil, "kind": "plugin", "name": evil, "status": "off", "description": "d"}]
-        for lang, labels in (("ko", ("전체", "장착됨", "꺼짐", "코딩", "문서", "리서치", "데이터")),
-                             ("en", ("All", "On", "Off", "Coding", "Documents", "Research", "Data"))):
+        for lang, labels in (("ko", ("전체", "장착됨", "꺼짐", "스킬", "에이전트", "플러그인", "모든 모드", "코딩", "문서", "리서치", "데이터")),
+                             ("en", ("All", "On", "Off", "Skills", "Agents", "Plugins", "All modes", "Coding", "Documents", "Research", "Data"))):
             out = cr.render_html(items, lang, CAT)
             for w in labels:
-                self.assertIn(">%s</button>" % w, out)
+                self.assertIn(">%s</button>" % w, out)  # filter chips
             self.assertNotRegex(out, r"https?://")
             for bad in ("innerHTML", "eval(", "document.write", "outerHTML"):
                 self.assertNotIn(bad, out)
@@ -246,6 +256,29 @@ class Upgrade(unittest.TestCase):
         none = {"id": "zz", "kind": "skill", "name": "zz", "status": "on", "description": "hello"}
         self.assertEqual(cr.describe(none, {}, "en")["modes"], [])
         self.assertEqual(cr.describe(dict(none, modes=["data"]), {}, "en")["modes"], ["data"])
+
+    def test_html_header_search_counters_copy(self):
+        items = [{"id": "coding", "kind": "mode", "name": "coding", "status": "on"},
+                 {"id": "check", "kind": "skill", "name": "check", "status": "on"},
+                 {"id": "x", "kind": "plugin", "name": "x", "status": "off", "description": "d"}]
+        ko = cr.render_html(items, "ko", CAT)
+        for s in ("현재 모드: 코딩 모드", "장착됨 2</span>", "꺼짐 1</span>", "플러그인 1</span>", 'id="search"', 'id="filter-status"',
+                  'id="filter-mode"', "스킬, 에이전트, 플러그인 이름이나 설명으로 검색...", 'class="copy"', "복사됨!", "navigator.clipboard",
+                  "textarea", "prefers-color-scheme:dark"):
+            self.assertIn(s, ko)
+        en = cr.render_html(items, "en", CAT)
+        self.assertIn("Current mode: Coding mode", en)
+        self.assertIn("Copied!", en)
+        self.assertNotRegex(en, "[가-힣]")
+        self.assertNotRegex(ko + en, r"(src|href)=")
+
+    def test_html_xss_in_new_fields(self):
+        evil = '<script>alert(1)</script>'
+        out = cr.render_html([{"id": evil, "kind": evil, "name": evil, "status": "on", "description": evil, "modes": [evil]}],
+                             "en", {}, mode=evil)
+        self.assertEqual(out.count("<script"), 1)
+        self.assertNotIn(evil, out)
+        self.assertIn("&lt;script&gt;", out)
 
 
 FAKE = (
@@ -308,15 +341,26 @@ class Live(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("##", r.stdout)
 
+    def test_demo_vs_live(self):
+        demo = self.run_view("--demo", "--lang", "en").stdout
+        live = self.run_view("--live", "--lang", "en").stdout
+        self.assertIn("Will turn on", demo)
+        self.assertNotIn("Will turn on", live)
+        self.assertIn("Turned off", live)
+
+    def test_wrapper_delegates(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cv", ROOT / "tools" / "catalog_view.py")
+        cv = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cv)
+        self.assertIs(cv.main, cr.main)
+
     def test_demo_lists_all(self):
         r = self.run_view("--demo", "--lang", "en")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Check before saving", r.stdout)
         self.assertIn("Will turn on", r.stdout)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class AuditDescribe(unittest.TestCase):
@@ -330,3 +374,47 @@ class AuditDescribe(unittest.TestCase):
         out = cr.render_html([{"id": "x\u202eevil", "kind": "skill", "status": "keep", "note": "n\u202e"}], "en", {})
         self.assertIn('dir="auto"', out)
         self.assertGreaterEqual(out.count("<bdi"), 2)
+
+
+class ParityAndCounters(unittest.TestCase):
+    def test_agent_modes_match_mode_backup_policy(self):
+        import mode_backup as mb
+        agents = [e for e in json.loads((SK / "mode-undo" / "catalog.json").read_text(encoding="utf-8")) if e["kind"] == "agent"]
+        self.assertGreaterEqual(len(agents), 8)
+        for e in agents:
+            for m in MODES:
+                runtime = e["id"] in mb.PROTECTED_AGENTS or e["id"] in mb.AGENT_POLICY[m]["on"]
+                self.assertEqual(m in e["modes"], runtime, (e["id"], m))
+
+    def counters_match_cards(self, items, mode=None):
+        page = cr.render_html(items, "en", CAT, mode=mode)
+        nums = {k: int(re.search(r'id="count-%s">[^<]*?(\d+)<' % k, page).group(1)) for k in ("on", "off", "plugin")}
+        cards = re.findall(r'<section class="card" data-status="(\w+)"[^>]*data-kind="(\w*)"', page)
+        self.assertEqual(len(cards), len(items))
+        self.assertEqual(nums["on"], sum(1 for s, _ in cards if s in ("on", "enable", "keep")))
+        self.assertEqual(nums["off"], sum(1 for s, _ in cards if s in ("off", "disable")))
+        self.assertEqual(nums["plugin"], sum(1 for _, k in cards if k == "plugin"))
+        return page, cards
+
+    def test_demo_counters_equal_cards_and_mode_filter_exists(self):
+        page, cards = self.counters_match_cards(cr.demo_items(CAT))
+        self.assertIn("mode", [k for _, k in cards])
+        self.assertIn('data-k="mode"', page)
+
+    def test_live_has_badge_and_no_mode_card(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "skills" / "demo").mkdir(parents=True)
+            (root / "skills" / "demo" / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\n", encoding="utf-8")
+            (root / "mode").write_text("data\n", encoding="utf-8")
+            with mock.patch.object(cr._mb(), "plugin_state", return_value=({}, "")):
+                items = cr.live_items(root)
+            self.assertEqual(cr.active_mode_of(root), "data")
+        self.assertFalse([i for i in items if i["kind"] == "mode"])
+        page, cards = self.counters_match_cards(items, mode="data")
+        self.assertIn('id="mode-badge"', page)
+        self.assertNotIn("mode", [k for _, k in cards])
+
+
+if __name__ == "__main__":
+    unittest.main()

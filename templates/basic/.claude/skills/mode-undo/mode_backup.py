@@ -17,6 +17,7 @@ One-call batch commands (a plan is JSON; plugin calls always use --scope user an
   undo-plan [--dry-run]                         the full reverse of the current backup, then pop it
   reset-exec [--include-orphans] [--clear-cache] [--dry-run]   back to the baseline (the backup is kept for /mode-undo)
   render-cards [--plan FILE|stdin | --from-plan MODE] [--lang L] [--html [OUT]] [--open]   cards via catalog_render.py
+  live-cards [--lang ko|en] [--html [OUT]] [--open]   cards of the real on/off state (read-only; works from any folder)
 Env PLAYBOOK_CLAUDE_BIN overrides the claude executable (a path or a JSON argv list).
 
 Files under --claude-dir (default ~/.claude): mode, mode-backup.json, mode-backup.history/, skills-off/,
@@ -470,6 +471,7 @@ PLUGIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}(@[A-Za-z0-9][A-Za-z0-9.
 OFFICIAL_MARKETPLACES = ("claude-plugins-official", "anthropic-agent-skills", "claude-code-plugins")
 REASONS_KO = {
     "protected": "보호된 항목이라 그대로 둡니다",
+    "protected restored": "필수 보호 항목이라 다시 켭니다",
     "general helper": "어디서나 쓰는 도우미라 그대로 둡니다",
     "this project mentions it": "이 프로젝트에서 쓰는 항목이라 그대로 둡니다",
     "serves other modes only": "다른 모드에서만 쓰여서 끕니다",
@@ -710,7 +712,7 @@ def scan_local(store):
 def judge(mode, ident, desc, on, protected, ref, enabled_kind="local", kind="skill"):
     """-> (decision enable|disable|keep, reason)."""
     if protected:
-        return "keep", "protected"
+        return ("keep", "protected") if on else ("enable", "protected restored")
     if kind == "agent":
         policy = AGENT_POLICY[mode]
         if ident in policy["on"] or ident in policy["off"]:
@@ -963,12 +965,45 @@ def reset_exec(store, args):
     return out, 1 if out["failed"] else 0
 
 
-def render_cards(store, args):
+def load_render():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import catalog_render
     except ImportError:
         raise Bad("catalog_render.py is missing next to mode_backup.py")
+    return catalog_render
+
+
+def emit_cards(store, args, catalog_render, items, lang, mode=None):
+    out = {"count": len(items)}
+
+    def call(function, *rest, **extra):
+        for kw in ({"lang": lang, **extra}, {"lang": lang}, {}):
+            try:
+                return function(items, *rest, **kw)
+            except TypeError:
+                if not kw:
+                    raise
+    try:
+        out["cards"] = call(catalog_render.render_cards)
+        if args.html is not None:
+            try:
+                target = Path(catalog_render.html_target(args.html, lang, create=not store.dry))
+            except ValueError as error:
+                raise Bad(str(error))
+            if not store.dry:
+                catalog_render.write_html(target, str(call(catalog_render.render_html, mode=mode)))
+            out["html"] = str(target)
+            if args.open and not store.dry:
+                import webbrowser
+                webbrowser.open(target.resolve().as_uri())
+    except (AttributeError, TypeError, ValueError) as error:
+        raise Bad("catalog_render API mismatch: %s" % error)
+    return out, 0
+
+
+def render_cards(store, args):
+    catalog_render = load_render()
     lang = lang_of(args)
     if args.from_plan:
         if args.from_plan not in MODES:
@@ -985,29 +1020,23 @@ def render_cards(store, args):
                 items.append({"id": str(entry.get("id")), "kind": str(entry.get("kind", "")), "name": str(entry.get("name") or entry.get("id")),
                               "description": str(entry.get("description") or ""), "status": status,
                               "note": str(entry.get("instruction") or reason_text(str(entry.get("reason") or ""), lang))})
-    out = {"count": len(items)}
+    plan_mode = args.from_plan or plan.get("mode")
+    return emit_cards(store, args, catalog_render, items, lang, mode=plan_mode if plan_mode in MODES else None)
 
-    def call(function, *rest):
-        try:
-            return function(items, *rest, lang=lang)
-        except TypeError:
-            return function(items, *rest)
+
+def live_cards(store, args):
+    """Cards of the real on/off state (same scanner as tools/catalog_view.py --live); read-only."""
+    catalog_render = load_render()
+    lang = args.lang if args.lang in ("ko", "en") else "ko"
     try:
-        out["cards"] = call(catalog_render.render_cards)
-        if args.html is not None:
-            try:
-                target = Path(catalog_render.html_target(args.html, lang, create=not store.dry))
-            except ValueError as error:
-                raise Bad(str(error))
-            if not store.dry:
-                catalog_render.write_html(target, str(call(catalog_render.render_html)))
-            out["html"] = str(target)
-            if args.open and not store.dry:
-                import webbrowser
-                webbrowser.open(target.resolve().as_uri())
-    except (AttributeError, TypeError, ValueError) as error:
+        items = catalog_render.live_items(store.root)
+    except AttributeError as error:
         raise Bad("catalog_render API mismatch: %s" % error)
-    return out, 0
+    try:
+        live_mode = str(store.mode() or "").strip()
+    except Exception:
+        live_mode = ""
+    return emit_cards(store, args, catalog_render, items, lang, mode=live_mode if live_mode in MODES else None)
 
 
 def payload(args):
@@ -1021,7 +1050,7 @@ def payload(args):
 COMMANDS = {"status": status, "skills": skills, "push": push, "apply-moves": apply_moves, "revert-moves": revert_moves,
             "pop": pop, "skip": skip, "reset-plan": reset_plan, "set-mode": set_mode, "clear-mode": clear_mode,
             "plan-mode": plan_mode, "apply-plan": apply_plan, "undo-plan": undo_plan, "reset-exec": reset_exec,
-            "render-cards": render_cards, "cache-get": cache_get, "cache-put": cache_put, "clear-cache": clear_cache}
+            "render-cards": render_cards, "live-cards": live_cards, "cache-get": cache_get, "cache-put": cache_put, "clear-cache": clear_cache}
 
 
 def main(argv=None):

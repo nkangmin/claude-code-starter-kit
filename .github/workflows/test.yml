@@ -7,15 +7,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.9", "3.12"]
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
-      - run: python -m unittest discover -s tests -v
-      - run: python tools/check_docs.py
-      - run: python install.py --apply --lean --agents --claude-dir ci-claude
-      - run: python install.py --check --claude-dir ci-claude
-      - run: python install.py --uninstall --claude-dir ci-claude
+          python-version: ${{ matrix.python-version }}
+      - name: Unit tests
+        shell: bash
+        run: python -m unittest discover -s tests
+      - name: Sync copies check
+        shell: bash
+        run: python tools/sync_copies.py --check
+      - name: Docs check
+        shell: bash
+        run: python tools/check_docs.py
+      - name: Install smoke test
+        shell: bash
+        run: |
+          T=$(mktemp -d)
+          python install.py --claude-dir "$T" --apply --agents --modes --stop-gate --lang ko
+          python install.py --claude-dir "$T" --check
+          python tools/doctor.py --claude-dir "$T"
+          python install.py --claude-dir "$T" --uninstall

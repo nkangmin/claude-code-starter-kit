@@ -387,7 +387,7 @@ def check(root, settings, record, md):
         problems.append("CLAUDE.md rules block is missing or was edited")
     elif not any(record["md"] == "%s\n%s%s\n" % (BEGIN, (SOURCE / ("CLAUDE.%s.md" % lang)).read_text(encoding="utf-8"), END)
                  for lang in ("en", "ko")):
-        problems.append("CLAUDE.md rules are older than the repo (--uninstall, then --apply)")
+        problems.append("CLAUDE.md rules are older than the repo (re-run: python3 install.py --apply)")
     window = settings.get("autoCompactWindow")
     per_model = settings.get("modelSettings") if isinstance(settings.get("modelSettings"), dict) else {}
     overridden = sorted(m for m, v in per_model.items()

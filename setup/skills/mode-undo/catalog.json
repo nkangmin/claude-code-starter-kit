@@ -242,7 +242,10 @@
   "example_ko": "이 복잡한 작업을 알아서 팀을 꾸려 처리해 줘.",
   "example_en": "Set up a team and handle this complicated job.",
   "modes": [
-   "coding"
+   "coding",
+   "document",
+   "research",
+   "data"
   ]
  },
  {
@@ -260,7 +263,8 @@
   "example_ko": "이 테스트가 왜 실패하는지 원인만 찾아 줘.",
   "example_en": "Just find out why this test fails.",
   "modes": [
-   "coding"
+   "coding",
+   "data"
   ]
  },
  {
@@ -299,7 +303,9 @@
   "example_ko": "이 부분만 맡아서 만들고 테스트까지 돌려 줘.",
   "example_en": "Build just this part and run its tests.",
   "modes": [
-   "coding"
+   "coding",
+   "document",
+   "data"
   ]
  },
  {
@@ -317,7 +323,10 @@
   "example_ko": "방금 바꾼 내용이 계획대로인지 검토해 줘.",
   "example_en": "Review whether my change matches the plan.",
   "modes": [
-   "coding"
+   "coding",
+   "document",
+   "research",
+   "data"
   ]
  },
  {
@@ -336,7 +345,9 @@
   "example_en": "Find which file holds the login feature.",
   "modes": [
    "coding",
-   "research"
+   "document",
+   "research",
+   "data"
   ]
  },
  {
@@ -354,8 +365,10 @@
   "example_ko": "이 사이트 내용을 읽고 요점만 알려 줘.",
   "example_en": "Read this website and tell me the key points.",
   "modes": [
+   "coding",
+   "document",
    "research",
-   "document"
+   "data"
   ]
  },
  {

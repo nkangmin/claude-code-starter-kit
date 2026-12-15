@@ -50,9 +50,9 @@ python3 install.py --uninstall
 ```
 설치 전에 [무엇이 바뀌는지](docs/ko/13-install.md) 읽는다.
 
-**작업 모드** (선택, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research`, `/data`는 그 작업에 필요 없는 플러그인과 스킬을 끈다. 계획을 보여 주고 한 번 확인받으며, 아무것도 제거(uninstall)하지 않는다. 기본은 내장 프리셋이고 `--refresh`를 붙일 때만 웹을 검색한다. `/mode-undo`는 마지막 전환이나 초기화를 되돌린다. `/mode-reset`은 전환이 켠 것을 끄고, 옮긴 스킬을 되돌리고, 모드를 지운다(전환이 끈 플러그인을 다시 켜지는 않는다). 주인 없는 스킬(orphan)과 충돌을 보고하고, 덮어쓰지 않으며, `--include-orphans`와 `--clear-cache`를 받는다(지운 캐시는 복구되지 않는다). `--dry-run`은 아무것도 쓰지 않는다. 코딩 외 모드는 `implementer`, `debugger`, `architect`를 `agents-off/`로 옮길지 물을 수도 있다.
+**작업 모드** (선택, `python3 install.py --apply --modes`). `/coding`, `/document`, `/research`, `/data`는 그 작업에 필요 없는 플러그인과 스킬을 끈다. 계획을 보여 주고 한 번 확인받으며, 아무것도 제거(uninstall)하지 않는다. 기본은 내장 프리셋이고 `--refresh`를 붙일 때만 웹을 검색한다. `/mode-undo`는 마지막 전환이나 초기화를 되돌린다. `/mode-reset`은 전환이 켠 것을 끄고, 옮긴 스킬을 되돌리고, 모드를 지운다(전환이 끈 플러그인을 다시 켜지는 않는다). 주인 없는 스킬(orphan)과 충돌을 보고하고, 덮어쓰지 않으며, `--include-orphans`와 `--clear-cache`를 받는다(지운 캐시는 복구되지 않는다). `--dry-run`은 아무것도 쓰지 않는다. 모드마다 에이전트 설정이 있다. 코딩은 `implementer`, `debugger`, `architect` 모두 켜 두고, 데이터는 `architect`, 문서는 `debugger`와 `architect`, 리서치는 세 개 모두 `agents-off/`로 옮긴다(별도 질문 없이 확인받는 같은 계획에 들어 있다). `scout`, `web-reader`, `reviewer`, `chief-orchestrator`, `guide`는 보호되어 항상 켜져 있다.
 
-현재 모드는 `~/.claude/mode`에 남는다(없으면 coding). `CLAUDE.md`에는 공통 규칙만 있고, 세션 훅이 시작·`/clear`·압축 때 그 모드의 규칙을 넣는다. `install.py`(설치한 규칙이 한국어면 한국어)와 플러그인 모두 해당하며, 플러그인에서는 공통 규칙도 함께 넣는다. 이 변경 전에 설치한 것은 예전 규칙을 그대로 쓰고, `--uninstall` 뒤 `--apply`를 하기 전까지 모드 규칙이 들어오지 않는다. `--modes`는 모드별 도우미 스크립트 `code_map.py`, `doc_lint.py`, `research_ledger.py`, `data_profile.py`도 설치한다([templates/basic/.claude/skills](templates/basic/.claude/skills)).
+현재 모드는 `~/.claude/mode`에 남는다(없으면 coding). `CLAUDE.md`에는 공통 규칙만 있고, 세션 훅이 시작·`/clear`·압축 때 그 모드의 규칙을 넣는다. `install.py`(설치한 규칙이 한국어면 한국어)와 플러그인 모두 해당하며, 플러그인에서는 공통 규칙도 함께 넣는다. `--apply`를 다시 실행하면 수정하지 않은 규칙 블록은 제자리에서 갱신된다(수정한 블록은 그대로 두고 `--check`가 알려 준다). `--uninstall`은 필요 없다. `--modes`는 모드별 도우미 스크립트 `code_map.py`, `doc_lint.py`, `research_ledger.py`, `data_profile.py`도 설치한다([templates/basic/.claude/skills](templates/basic/.claude/skills)).
 
 **플러그인으로 설치** (macOS, Linux, Git Bash가 있는 Windows. `install.py`와 같이 쓰지 않는다). 훅, 핵심 규칙, 에이전트, 스킬이 들어온다:
 ```text
@@ -72,8 +72,8 @@ python3 install.py --uninstall
 | 출력 줄이기 (Bash) | 단순한 테스트·빌드·린트 명령과, 범위를 정하지 않은 `git log`, `git diff`, `git show`, `docker logs`, `docker compose logs`, `kubectl logs`(이들은 확인창이 새로 뜨지 않을 때만)를 출력이 짧아지게 고쳐 쓴다. 원래 명령이 내 allow 규칙으로 이미 허용되고, deny·ask 규칙에 걸리지 않고, 조직 관리 정책이 감지되지 않을 때만 "allow"로 답한다 |
 | 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기(로그·데이터 파일은 더 엄격)와 의존성 폴더 전체 검색을 막고, 중복 읽기는 한 번, 반복이 심하거나 무작위처럼 보이거나 줄이 아주 긴(base64, 압축 번들) 파일은 limit을 주기 전까지 막고, Grep 출력을 제한한다 |
 | 문법 검사 (편집 뒤) | 고친 Python, JSON, Markdown, TOML(Python 3.11+), XML(`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) 파일을 검사해 오류를 알린다. `PLAYBOOK_DISABLED_HOOKS=fastcheck`로 끈다 |
-| 오케스트레이터 가드 (편집 전) | 위험 경로(auth, payment, migration, deploy 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, `PLAN.md`·승인·오케스트레이터 실행이 없으면 세션당 한 번 거절한다. 테스트와 `PLAN.md`는 제외. `PLAYBOOK_DISABLED_HOOKS=orchestrate`로 끈다 |
-| 라우터 (요청마다) | 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하고, 다른 작업 모드에 맞는 요청이면 한 번 알린다. 슬래시 명령과 일반 요청에는 조용하다. `router`로 끈다 |
+| 오케스트레이터 가드 (편집 전) | 위험 경로(auth, payment, migration, deploy 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, `PLAN.md`·승인·오케스트레이터 실행이 없는 동안 계속 거절한다(거절 직후 쓴 `PLAN.md`는 사용자가 답할 때까지 보류한다). 테스트와 `PLAN.md`는 제외. `PLAYBOOK_DISABLED_HOOKS=orchestrate`로 끈다 |
+| 라우터 (요청마다) | 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하고, 모드 전환·되돌리기·카탈로그·핸드오프도 일상어로 안내하고, 다른 작업 모드에 맞는 요청이면 세션·모드당 한 번 알린다(짧은 "응"이면 전환한다). 슬래시 명령과 일반 요청에는 조용하다. `router`로 끈다 |
 | 디스패처 (`playbook_dispatch.py`) | 한 이벤트의 훅을 파이썬 프로세스 하나로 실행한다(pre-bash 2→1, pre-edit 2→1, user-prompt 3→1, session-start 2→1). 각 훅은 단독으로도 동작하고 `PLAYBOOK_DISABLED_HOOKS`는 그대로다. 기존 항목과 디스패처 항목이 함께 돌면 `tools/doctor.py`가 경고한다 |
 | 세션·입력·압축·실패 알림 | 작업 규칙, 모호한 요청 확인, 컨텍스트 크기, 진행 파일, 반복 실패를 Claude의 컨텍스트에 짧게 덧붙인다 |
 

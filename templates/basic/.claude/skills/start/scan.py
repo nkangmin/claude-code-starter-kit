@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Print a short summary of a project for /start. Secret files are never opened and no
 project file is changed (git is only asked which files it tracks). `--coach on|off` saves
-coach mode in the Claude config folder."""
+coach mode in the Claude config folder. `--protect-env [dir]` adds Read(**/.env) to
+<dir>/.claude/settings.local.json."""
 import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
+import tempfile
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -160,12 +163,86 @@ def scan(root, home=None):
     return "\n".join(lines)
 
 
+RULE = "Read(**/.env)"
+
+
+def protect_env(project):
+    """Idempotently add RULE to permissions.deny in settings.local.json. Raises ValueError to refuse."""
+    folder = Path(project) / ".claude"
+    path = folder / "settings.local.json"
+    if folder.is_symlink() or path.is_symlink():
+        raise ValueError("refusing: .claude or settings.local.json is a symlink")
+    data = {}
+    raw = None
+    if path.exists():
+        try:
+            raw = path.read_bytes()
+            data = json.loads(raw.decode("utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            raise ValueError("refusing: settings.local.json is unreadable or invalid JSON (%s)" % exc)
+        if not isinstance(data, dict):
+            raise ValueError("refusing: settings.local.json is not a JSON object")
+    perms = data.get("permissions")
+    if perms is None:
+        perms = data["permissions"] = {}
+    if not isinstance(perms, dict):
+        raise ValueError("refusing: permissions is not an object")
+    deny = perms.get("deny")
+    if deny is None:
+        deny = perms["deny"] = []
+    if not isinstance(deny, list):
+        raise ValueError("refusing: permissions.deny is not a list")
+    if RULE in deny:
+        return {"added": False, "path": str(path)}
+    deny.append(RULE)
+    folder.mkdir(parents=True, exist_ok=True)
+    if folder.is_symlink():
+        raise ValueError("refusing: .claude is a symlink")
+    fd, tmp = tempfile.mkstemp(dir=str(folder), prefix=".settings.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        if folder.is_symlink() or path.is_symlink():
+            raise ValueError("refusing: symlink appeared")
+        try:
+            now = path.read_bytes() if path.exists() else None
+        except OSError:
+            now = b"?"
+        if now != raw:
+            raise ValueError("refusing: settings.local.json changed while editing; run again")
+        if raw is not None:
+            try:
+                os.chmod(tmp, stat.S_IMODE(os.stat(str(path)).st_mode))
+            except OSError:
+                pass
+        os.replace(tmp, str(path))
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return {"added": True, "path": str(path)}
+
+
 def main(argv):
     out = []
+    if argv[:1] == ["--protect-env"]:
+        if len(argv) > 2:
+            print("usage: scan.py --protect-env [project_dir]", file=sys.stderr)
+            return 2
+        try:
+            result = protect_env(argv[1] if len(argv) > 1 else os.getcwd())
+        except (ValueError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(json.dumps(result))
+        return 0
     if argv[:1] == ["--coach"]:
         value = argv[1] if len(argv) > 1 else ""
         if value not in ("on", "off"):
-            print("usage: scan.py [folder] | --coach on|off")
+            print("usage: scan.py [folder] | --coach on|off | --protect-env [dir]")
             return 2
         try:
             set_coach(value)

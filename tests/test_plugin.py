@@ -207,5 +207,114 @@ class Scan(unittest.TestCase):
         self.assertNotIn("no deny rule", scan.scan(folder, home))
 
 
+class ProtectEnv(unittest.TestCase):
+    def run_scan(self, *args, cwd=None):
+        return subprocess.run([sys.executable, str(SETUP / "skills" / "start" / "scan.py"), "--protect-env", *args],
+                              capture_output=True, cwd=cwd, env=dict(os.environ, PYTHONUTF8="1"))
+
+    def project(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(d), True)
+        return d
+
+    def test_create_then_idempotent(self):
+        d = self.project()
+        r = self.run_scan(str(d))
+        self.assertEqual(r.returncode, 0)
+        path = d / ".claude" / "settings.local.json"
+        self.assertEqual(json.loads(r.stdout), {"added": True, "path": str(path)})
+        self.assertEqual(json.loads(path.read_text())["permissions"]["deny"], ["Read(**/.env)"])
+        r = self.run_scan(str(d))
+        self.assertFalse(json.loads(r.stdout)["added"])
+        self.assertEqual(json.loads(path.read_text())["permissions"]["deny"], ["Read(**/.env)"])
+        self.assertEqual([p.name for p in (d / ".claude").iterdir()], ["settings.local.json"])
+
+    def test_preserves_other_keys(self):
+        d = self.project()
+        (d / ".claude").mkdir()
+        orig = {"model": "x", "permissions": {"allow": ["Bash(ls)"], "deny": ["Bash(rm *)"], "defaultMode": "plan"}, "z": [1]}
+        path = d / ".claude" / "settings.local.json"
+        path.write_text(json.dumps(orig))
+        self.assertTrue(json.loads(self.run_scan(str(d)).stdout)["added"])
+        got = json.loads(path.read_text())
+        orig["permissions"]["deny"].append("Read(**/.env)")
+        self.assertEqual(got, orig)
+        self.assertEqual(list(got), list(orig))
+        self.assertEqual(list(got["permissions"]), ["allow", "deny", "defaultMode"])
+
+    def test_bom_accepted(self):
+        d = self.project()
+        (d / ".claude").mkdir()
+        path = d / ".claude" / "settings.local.json"
+        path.write_bytes(b"\xef\xbb\xbf" + b'{"model": "x"}')
+        r = self.run_scan(str(d))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(got["model"], "x")
+        self.assertEqual(got["permissions"]["deny"], ["Read(**/.env)"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX modes")
+    def test_mode_preserved(self):
+        d = self.project()
+        (d / ".claude").mkdir()
+        path = d / ".claude" / "settings.local.json"
+        path.write_text("{}")
+        os.chmod(path, 0o644)
+        self.assertEqual(self.run_scan(str(d)).returncode, 0)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o644)
+
+    def test_changed_between_read_and_replace_refused(self):
+        d = self.project()
+        (d / ".claude").mkdir()
+        path = d / ".claude" / "settings.local.json"
+        path.write_text('{"a": 1}')
+        real = scan.tempfile.mkstemp
+
+        def racing(*a, **k):
+            path.write_text('{"a": 2, "b": 3}')
+            return real(*a, **k)
+
+        with mock.patch.object(scan.tempfile, "mkstemp", racing):
+            with self.assertRaises(ValueError):
+                scan.protect_env(str(d))
+        self.assertEqual(path.read_text(), '{"a": 2, "b": 3}')
+        self.assertEqual([p.name for p in (d / ".claude").iterdir()], ["settings.local.json"])
+
+    def test_refusals_leave_file(self):
+        for body in (b"{broken", b"[1]", b'{"permissions": []}', b'{"permissions": {"deny": "x"}}'):
+            d = self.project()
+            (d / ".claude").mkdir()
+            path = d / ".claude" / "settings.local.json"
+            path.write_bytes(body)
+            r = self.run_scan(str(d))
+            self.assertNotEqual(r.returncode, 0, body)
+            self.assertTrue(r.stderr)
+            self.assertEqual(path.read_bytes(), body)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "no symlinks")
+    def test_symlink_refusals(self):
+        d = self.project()
+        real = self.project()
+        try:
+            os.symlink(str(real), str(d / ".claude"))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink not permitted")
+        self.assertNotEqual(self.run_scan(str(d)).returncode, 0)
+        self.assertEqual(list(real.iterdir()), [])
+        d2 = self.project()
+        (d2 / ".claude").mkdir()
+        target = real / "t.json"
+        target.write_text("{}")
+        os.symlink(str(target), str(d2 / ".claude" / "settings.local.json"))
+        self.assertNotEqual(self.run_scan(str(d2)).returncode, 0)
+        self.assertEqual(target.read_text(), "{}")
+
+    def test_default_cwd(self):
+        d = self.project()
+        r = self.run_scan(cwd=str(d))
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue((d / ".claude" / "settings.local.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

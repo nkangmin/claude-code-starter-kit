@@ -78,3 +78,15 @@ Also read, not applied: opencode, Codex, Gemini CLI, Cline, OpenHands, deer-flow
 **How to read a saving claim** Block the tool in the comparison arm (codegraph found 26 of 28 control runs used it anyway), keep an untouched holdout (headroom keeps 10%), and give n.
 
 None of these sources tested this setup as a whole. It is a reasonable starting point, not a proven optimum: measure on your own work.
+
+## Dispatcher benchmark (measured 2026-12-16)
+`python3 tools/bench_dispatch.py --runs 20` (N=20 per event) on macOS (Darwin), Python 3.13.17. Not measured on Windows or Linux; process start-up costs differ there, so do not read these as Windows numbers.
+
+| Event | Dispatcher median / p95 ms | Separate scripts median / p95 ms | Speedup |
+|---|---|---|---|
+| pre-bash | 156.4 / 216.5 | 225.0 / 258.2 (2 processes) | 1.44x |
+| pre-edit | 107.0 / 118.2 | 163.2 / 186.7 (2 processes) | 1.53x |
+| user-prompt | 160.1 / 198.4 | 358.5 / 444.1 (3 processes) | 2.24x |
+| session-start | 112.5 / 128.2 | 105.1 / 125.4 (1 process) | 0.93x |
+
+Method: the hooks of one event run as sequential per-script processes versus one dispatcher process, with synthetic payloads. session-start compares one script, so there is no speedup (the difference is noise). One machine, one run; treat it as a rough indication.

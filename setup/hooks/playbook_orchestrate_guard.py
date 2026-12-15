@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -79,7 +80,15 @@ def risky(rel):
     return bool(stem) and stem in WEAK and ext in CODE
 
 
+FRESH_PLAN = ("PLAN.md was just written after the stop. Show the plan to the user in plain language and wait for "
+              "their OK before editing code.")
+
+
 def has_plan(root, cwd):
+    return bool(plan_mtimes(root, cwd))
+
+
+def plan_mtimes(root, cwd):
     folders = {root, cwd}
     home = os.path.normcase(os.path.realpath(os.path.expanduser("~")))
     folder = os.path.realpath(cwd)
@@ -92,7 +101,28 @@ def has_plan(root, cwd):
         folder = os.path.dirname(folder)
     folders = [f for f in folders if f and os.path.normcase(os.path.realpath(f)) != home
                and os.path.dirname(os.path.realpath(f)) != os.path.realpath(f)]
-    return any(os.path.isfile(os.path.join(f, "PLAN.md")) for f in folders)
+    out = []
+    for f in folders:
+        p = os.path.join(f, "PLAN.md")
+        if os.path.isfile(p):
+            try:
+                out.append(os.stat(p).st_mtime)
+            except OSError:
+                out.append(0.0)
+    return out
+
+
+def plan_sigs(root, cwd):
+    """(path, size, mtime_ns) of every PLAN.md in view: a file identical to the one shown is still unconfirmed."""
+    out = []
+    for f in sorted({root, cwd}):
+        p = os.path.join(f, "PLAN.md")
+        try:
+            st = os.stat(p)
+            out.append([os.path.normcase(p), st.st_size, st.st_mtime_ns])
+        except OSError:
+            pass
+    return out
 
 
 def transcript_size(path):
@@ -177,11 +207,31 @@ def check(data):
             ran = orchestrated(tp, mark)
             if not ran and data.get("agent_id"):
                 ran = orchestrated(parent_transcript(tp), mark)  # a subagent has its own transcript
-            if has_plan(root, cwd) or ran:
+            plans = [] if ran else plan_mtimes(root, cwd)
+            stamps = [state[k] for k in ("denied_at", "armed_at")
+                      if isinstance(state.get(k), (int, float)) and not isinstance(state.get(k), bool)]
+            lup = state.get("last_user_prompt_at")  # the router clears pending on every prompt, so also key on this
+            lup_ok = isinstance(lup, (int, float)) and not isinstance(lup, bool)
+            gate = max(stamps) if stamps else (lup if lup_ok else None)  # never armed: the last user prompt gates
+            fresh = (bool(plans) and gate is not None and max(plans) >= gate - 1.0
+                     and (state.get("pending") is True or not lup_ok or max(plans) >= lup - 1.0))
+            shown = state.get("plan_shown_at")
+            sigs = plan_sigs(root, cwd) if plans else []
+            unconfirmed = (bool(plans) and isinstance(shown, (int, float)) and not isinstance(shown, bool)
+                           and (max(plans) <= shown or (bool(sigs) and sigs == state.get("plan_sigs"))))
+            if fresh or unconfirmed:  # the plan came after the stop in the same turn: the user has not seen it yet
+                # Only a user "yes" (the router's reset_turn) approves; a "no" or a clock-skewed mtime must not.
+                if fresh:
+                    state["plan_shown_at"] = max(plans)
+                    state["plan_sigs"] = sigs
+                state["pending"] = True  # so the user's next "yes" approves it; denied_at stays, or the plan would age out
+                write_json_atomic(sp, state)
+                return FRESH_PLAN
+            if plans or ran:
                 state["approved"] = True
                 kind = None
             else:
-                state.update(denied=denied + ([kind] if kind not in denied else []), pending=True)
+                state.update(denied=denied + ([kind] if kind not in denied else []), pending=True, denied_at=time.time())
                 if not data.get("agent_id"):
                     state["denied_offset"] = transcript_size(tp)
                 elif parent_transcript(tp):  # a subagent transcript's size is not a main-transcript offset
