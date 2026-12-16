@@ -132,7 +132,7 @@ class Router(unittest.TestCase):
                              env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), PLAYBOOK_STATE_DIR=str(self.state)))
         note = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
         cmd = note.split("Run `", 1)[1].split("`", 1)[0]
-        self.assertEqual(shlex.split(cmd)[1], str(copy / "skills" / "mode-undo" / "catalog_render.py"))
+        self.assertEqual(shlex.split(cmd)[1], (copy / "skills" / "mode-undo" / "catalog_render.py").as_posix())
 
     def test_one_yes_does_not_consume_mode_switch_and_orch_approval(self):
         self.ask("sales.csv 분석해서 피벗 만들어줘", sid="p")
@@ -228,7 +228,7 @@ class Router(unittest.TestCase):
 
     def test_switch_directive_uses_saved_plan_without_second_scan(self):
         note = self.fresh("문서 모드로 바꿔줘", CLAUDE_CONFIG_DIR=str(self.config))
-        saved = str(self.config / "playbook-state" / "mode-plan.json")
+        saved = (self.config / "playbook-state" / "mode-plan.json").as_posix()  # router emits forward slashes
         self.assertEqual(note.count("plan-mode"), 1)
         self.assertIn("render-cards --plan %s" % saved, note)
         self.assertIn("apply-plan --plan %s" % saved, note)
@@ -253,7 +253,7 @@ class Router(unittest.TestCase):
                              input=json.dumps({"session_id": "m", "prompt": "스킬 목록 보여줘"}).encode(),
                              env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), PLAYBOOK_STATE_DIR=str(self.state)))
         note = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("'%s" % (copy / "skills" / "mode-undo" / "catalog_render.py"), note)
+        self.assertIn("'%s" % (copy / "skills" / "mode-undo" / "catalog_render.py").as_posix(), note)
 
     def pending(self):
         return json.loads((self.state / "router-p.json").read_text(encoding="utf-8")).get("pending_mode")
