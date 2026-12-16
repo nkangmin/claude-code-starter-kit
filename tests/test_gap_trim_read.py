@@ -157,6 +157,8 @@ class OldLogs(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(temp)), keep)
             self.put(temp / self.OURS[0])
             state.gc(str(own))
+            self.assertTrue((temp / self.OURS[0]).exists())
+            state.gc(str(own), now=time.time() - 1)  # stamp slightly ahead of the clock
         self.assertTrue((temp / self.OURS[0]).exists())
 
     def test_links_are_not_followed_or_removed(self):

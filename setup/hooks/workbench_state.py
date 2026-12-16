@@ -116,7 +116,8 @@ def gc(folder, now=None):
             return
         stamp = os.path.join(folder, STAMP)
         try:
-            if 0 <= now - os.lstat(stamp).st_mtime < EVERY:
+            # -60: a fresh stamp can look newer than `now` (coarse Windows clock)
+            if -60 <= now - os.lstat(stamp).st_mtime < EVERY:
                 return
             os.remove(stamp)  # recreated below; a link planted here is removed, not written through
         except FileNotFoundError:
