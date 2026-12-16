@@ -553,9 +553,9 @@ class PublishScan(unittest.TestCase):
 
 class Robustness(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(temp.cleanup)
-        self.dir = Path(temp.name)
+        temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, temp, True)
+        self.dir = Path(temp)
 
     def files(self):
         return sorted(str(p) for p in self.dir.rglob("*"))

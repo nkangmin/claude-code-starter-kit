@@ -29,9 +29,9 @@ def snapshot(folder):
 
 class Doctor(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name).resolve()
+        self.temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp, True)
+        base = Path(self.temp).resolve()
         self.claude, self.project = base / "claude", base / "project"
         self.claude.mkdir()
         self.project.mkdir()
@@ -160,7 +160,7 @@ class Doctor(unittest.TestCase):
             self.git("init", "-q")
             put(self.project / "a.txt", "a")
             self.git("add", ".")
-        cache = Path(self.temp.name) / "pycache"
+        cache = Path(self.temp) / "pycache"
         env = dict(os.environ, PYTHONPYCACHEPREFIX=str(cache))
         env.pop("PYTHONDONTWRITEBYTECODE", None)
         before = snapshot(self.claude), snapshot(self.project)

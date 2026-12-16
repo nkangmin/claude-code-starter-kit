@@ -268,7 +268,8 @@ def changed(targets):
 
 def shown(path):
     try:
-        path = os.path.relpath(path)
+        # realpath: git gives long Windows paths, the cwd may be an 8.3 short name
+        path = os.path.relpath(os.path.realpath(path), os.path.realpath(os.curdir))
     except ValueError:
         pass
     return "".join(c if c.isprintable() else "?" for c in path.replace(os.sep, "/"))

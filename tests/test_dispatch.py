@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -210,9 +211,9 @@ def handlers(settings):
 
 class Wiring(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(temp.cleanup)
-        self.dir = Path(temp.name).resolve() / "claude"
+        temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, temp, True)
+        self.dir = Path(temp).resolve() / "claude"
         self.dir.mkdir()
         (self.dir / "settings.json").write_text('{"theme": "dark"}\n', encoding="utf-8")
 

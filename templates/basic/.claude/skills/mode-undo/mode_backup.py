@@ -543,9 +543,11 @@ def which_claude():
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry or os.path.normcase(os.path.abspath(entry)) == here:
             continue
-        found = shutil.which("claude", path=entry)
-        if found and os.path.normcase(os.path.dirname(os.path.abspath(found))) != here:
-            return found
+        # not shutil.which: on Windows it tries the current folder before `path`, hiding the real one
+        for ext in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(";") if os.name == "nt" else [""]:
+            found = os.path.join(entry, "claude" + ext)
+            if os.path.isfile(found) and os.access(found, os.X_OK):
+                return found
     return None
 
 
