@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
-HOOK = HOOKS / "playbook_router.py"
+HOOK = HOOKS / "workbench_router.py"
 
 
 class Router(unittest.TestCase):
@@ -21,8 +21,8 @@ class Router(unittest.TestCase):
         self.n = 0
 
     def ask(self, prompt, sid="s1", raw=None, **env):
-        full = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), PLAYBOOK_STATE_DIR=str(self.state))
-        full.pop("PLAYBOOK_DISABLED_HOOKS", None)
+        full = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), WORKBENCH_STATE_DIR=str(self.state))
+        full.pop("WORKBENCH_DISABLED_HOOKS", None)
         full.update(env)
         data = raw if raw is not None else json.dumps({"session_id": sid, "prompt": prompt}).encode()
         out = subprocess.run([sys.executable, str(HOOK)], input=data, capture_output=True, env=full, timeout=30)
@@ -90,7 +90,7 @@ class Router(unittest.TestCase):
 
     def test_pure_questions_do_not_arm_but_imperatives_do(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         for prompt in ("결제 연동은 어떻게 구현해?", "로그인 인증 원리가 뭐야?", "how do I implement OAuth?",
                        "how to migrate DB safely?"):
             self.assertTrue(router.asking(prompt), prompt)
@@ -102,7 +102,7 @@ class Router(unittest.TestCase):
 
     def test_mixed_question_and_request_is_a_request(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         for prompt in ("보안 취약점 수정해. 왜 생겼는지도 설명", "결제 연동 구현해. 어떤 PG든 괜찮아",
                        "We need to integrate Stripe payments \u2014 what's the best SDK?", "로그인 기능 추가해, 방법은 상관없어"):
             self.assertFalse(router.asking(prompt), prompt)
@@ -115,7 +115,7 @@ class Router(unittest.TestCase):
     def test_quote_is_shell_safe(self):
         import shlex
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         if os.name == "nt":
             self.skipTest("POSIX quoting")
         for path in ("/tmp/a$(id)b", '/tmp/a"b c', "/tmp/a`id`b;x&y", "/tmp/it's here", "/tmp/plain"):
@@ -127,9 +127,9 @@ class Router(unittest.TestCase):
         copy = self.base / "a$(id)b"
         shutil.copytree(HOOKS, copy / "hooks")
         self.toolkit(copy)
-        out = subprocess.run([sys.executable, str(copy / "hooks" / "playbook_router.py")], capture_output=True, timeout=30,
+        out = subprocess.run([sys.executable, str(copy / "hooks" / "workbench_router.py")], capture_output=True, timeout=30,
                              input=json.dumps({"session_id": "m", "prompt": "스킬 목록 보여줘"}).encode(),
-                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), PLAYBOOK_STATE_DIR=str(self.state)))
+                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), WORKBENCH_STATE_DIR=str(self.state)))
         note = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
         cmd = note.split("Run `", 1)[1].split("`", 1)[0]
         self.assertEqual(shlex.split(cmd)[1], (copy / "skills" / "mode-undo" / "catalog_render.py").as_posix())
@@ -149,7 +149,7 @@ class Router(unittest.TestCase):
         self.assertEqual(self.ask("응", sid="p"), "")
 
     def test_locking_is_used(self):
-        src = (HOOKS / "playbook_router.py").read_text(encoding="utf-8")
+        src = (HOOKS / "workbench_router.py").read_text(encoding="utf-8")
         self.assertGreaterEqual(src.count("with locked("), 4)
         self.state.mkdir(exist_ok=True)
         (self.state / "router-a.json").write_text("{}", encoding="utf-8")
@@ -199,7 +199,7 @@ class Router(unittest.TestCase):
 
     def test_mode_words_in_code_tasks_are_not_directives(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         for prompt in ("다크 모드 초기화 버그 고쳐줘", "편집 모드 취소 버튼 추가해줘", "reset the dark mode toggle in app.py"):
             self.assertEqual(router.command_note(prompt), "", prompt)
         self.assertIn("reset-exec", router.command_note("코딩 모드 초기화"))
@@ -207,7 +207,7 @@ class Router(unittest.TestCase):
 
     def test_quote_windows_paths_always_posix_quoted(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         from unittest import mock
         with mock.patch.object(router.os, "name", "nt"):
             self.assertEqual(router.q(r"C:\Users\a b\x$y\m.py"), "'C:/Users/a b/x$y/m.py'")
@@ -215,7 +215,7 @@ class Router(unittest.TestCase):
 
     def test_py_cmd_windows_vs_posix(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as r
+        import workbench_router as r
         from unittest import mock
         for name, py in (("nt", "python"), ("posix", "python3")):
             with mock.patch.object(r.os, "name", name), mock.patch.object(r, "q", lambda p: p):
@@ -228,7 +228,7 @@ class Router(unittest.TestCase):
 
     def test_switch_directive_uses_saved_plan_without_second_scan(self):
         note = self.fresh("문서 모드로 바꿔줘", CLAUDE_CONFIG_DIR=str(self.config))
-        saved = (self.config / "playbook-state" / "mode-plan.json").as_posix()  # router emits forward slashes
+        saved = (self.config / "workbench-state" / "mode-plan.json").as_posix()  # router emits forward slashes
         self.assertEqual(note.count("plan-mode"), 1)
         self.assertIn("render-cards --plan %s" % saved, note)
         self.assertIn("apply-plan --plan %s" % saved, note)
@@ -238,9 +238,9 @@ class Router(unittest.TestCase):
         import shutil
         copy = self.base / "copy"
         shutil.copytree(HOOKS, copy / "hooks")
-        out = subprocess.run([sys.executable, str(copy / "hooks" / "playbook_router.py")], capture_output=True, timeout=30,
+        out = subprocess.run([sys.executable, str(copy / "hooks" / "workbench_router.py")], capture_output=True, timeout=30,
                              input=json.dumps({"session_id": "m", "prompt": "문서 모드로 바꿔줘"}).encode(),
-                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), PLAYBOOK_STATE_DIR=str(self.state),
+                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), WORKBENCH_STATE_DIR=str(self.state),
                                       CLAUDE_PLUGIN_ROOT=""))
         self.assertEqual(out.stdout.strip(), b"")
 
@@ -249,9 +249,9 @@ class Router(unittest.TestCase):
         copy = self.base / "my copy"
         shutil.copytree(HOOKS, copy / "hooks")
         self.toolkit(copy)
-        out = subprocess.run([sys.executable, str(copy / "hooks" / "playbook_router.py")], capture_output=True, timeout=30,
+        out = subprocess.run([sys.executable, str(copy / "hooks" / "workbench_router.py")], capture_output=True, timeout=30,
                              input=json.dumps({"session_id": "m", "prompt": "스킬 목록 보여줘"}).encode(),
-                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), PLAYBOOK_STATE_DIR=str(self.state)))
+                             env=dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config), WORKBENCH_STATE_DIR=str(self.state)))
         note = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("'%s" % (copy / "skills" / "mode-undo" / "catalog_render.py").as_posix(), note)
 
@@ -291,12 +291,12 @@ class Router(unittest.TestCase):
 
     def test_disabled(self):
         for off in ("router", "all"):
-            self.assertEqual(self.fresh("앱을 만들고 싶어", PLAYBOOK_DISABLED_HOOKS=off), "")
+            self.assertEqual(self.fresh("앱을 만들고 싶어", WORKBENCH_DISABLED_HOOKS=off), "")
 
     def test_never_overlaps_scope(self):
         sys.path.insert(0, str(HOOKS))
         self.addCleanup(sys.path.remove, str(HOOKS))
-        from playbook_scope import vague
+        from workbench_scope import vague
         for prompt in ("에러 나는 거 전부 고쳐줘", "fix everything", "로그인 에러 나서 다 고쳐줘"):
             self.assertTrue(vague(prompt), prompt)
             self.assertEqual(self.fresh(prompt), "", prompt)
@@ -383,7 +383,7 @@ class Router(unittest.TestCase):
     def test_l3_regex_has_no_backtracking_blowup(self):
         import time
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         for head in ("결제", "로그인"):
             t = time.time()
             router.L3.search(head + " " * 3000 + "x")
@@ -423,15 +423,15 @@ class Router(unittest.TestCase):
 
     def test_scope_disabled_does_not_silence_router(self):
         for env in ("scope", "all"):
-            self.assertEqual(self.fresh("결제 연동 해줘", PLAYBOOK_DISABLED_HOOKS=env) != "", env == "scope")
+            self.assertEqual(self.fresh("결제 연동 해줘", WORKBENCH_DISABLED_HOOKS=env) != "", env == "scope")
 
     def test_compaction_and_clear_keep_approval(self):
         sys.path.insert(0, str(HOOKS))
-        os.environ["PLAYBOOK_STATE_DIR"] = str(self.state)
-        self.addCleanup(os.environ.pop, "PLAYBOOK_STATE_DIR", None)
-        import playbook_compact
-        import playbook_session
-        for forget in (playbook_compact.forget_orch, lambda d: playbook_session.forget_reads(d)):
+        os.environ["WORKBENCH_STATE_DIR"] = str(self.state)
+        self.addCleanup(os.environ.pop, "WORKBENCH_STATE_DIR", None)
+        import workbench_compact
+        import workbench_session
+        for forget in (workbench_compact.forget_orch, lambda d: workbench_session.forget_reads(d)):
             self.seed(approved=True, turn_files=["x"], denied=["A"])
             forget({"session_id": "a"})
             self.assertEqual(self.read(), {"approved": True})
@@ -450,7 +450,7 @@ class Router(unittest.TestCase):
 
     def test_disabled_still_resets(self):
         self.seed(turn_files=["x"])
-        self.ask("hi", sid="a", PLAYBOOK_DISABLED_HOOKS="router")
+        self.ask("hi", sid="a", WORKBENCH_DISABLED_HOOKS="router")
         self.assertEqual(self.read()["turn_files"], [])
 
     def test_plain_prompt_only_records_the_prompt_time(self):

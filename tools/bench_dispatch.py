@@ -47,8 +47,8 @@ def main():
         print("%-14s %-22s %-22s %s" % ("event", "dispatcher med/p95 ms", "separate med/p95 ms", "speedup"))
         for event, (scripts, payload) in EVENTS.items():
             raw = json.dumps(payload).encode()
-            one = [os.path.join(HOOKS, "playbook_dispatch.py"), event]
-            many = [[os.path.join(HOOKS, "playbook_%s.py" % s)] for s in scripts]
+            one = [os.path.join(HOOKS, "workbench_dispatch.py"), event]
+            many = [[os.path.join(HOOKS, "workbench_%s.py" % s)] for s in scripts]
             launch(one, raw, env, tmp)  # warm-up
             d, s = [], []
             for _ in range(runs):

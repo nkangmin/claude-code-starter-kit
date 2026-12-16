@@ -9,7 +9,7 @@ python3 tools/token_report.py
 ```
 It prints daily calls, input and output tokens from `~/.claude/projects/`, with cache writes and reads shown apart. New tool output is written to the cache at a higher price than a cache read, so cutting output saves more cost than tokens: [caveman](https://github.com/JuliusBrussee/caveman) reports 16.3% less input but 42.9% lower cost from 57.2% fewer cache writes (its own run, 32 tasks).
 
-`python3 tools/diagnose.py` adds a "Quantitative efficiency" section (reread tax, cache hit ratio, cost index, signal to noise, replies per session, duplicate reads). Lines marked "estimate" come from the models in [playbook_math.py](../../setup/hooks/playbook_math.py), not from measurement.
+`python3 tools/diagnose.py` adds a "Quantitative efficiency" section (reread tax, cache hit ratio, cost index, signal to noise, replies per session, duplicate reads). Lines marked "estimate" come from the models in [workbench_math.py](../../setup/hooks/workbench_math.py), not from measurement.
 
 **Measured** (CLI, one machine, startup size only)
 - First request: about 34,200 → 15,500 tokens. Repeated measurements vary by a few thousand.

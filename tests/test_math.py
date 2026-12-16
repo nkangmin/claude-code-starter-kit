@@ -1,4 +1,4 @@
-"""Exact values and edge cases for setup/hooks/playbook_math.py."""
+"""Exact values and edge cases for setup/hooks/workbench_math.py."""
 import math
 import sys
 import unittest
@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "setup" / "hooks"))
-import playbook_math as m  # noqa: E402
+import workbench_math as m  # noqa: E402
 
 NAN, INF = float("nan"), float("inf")
 

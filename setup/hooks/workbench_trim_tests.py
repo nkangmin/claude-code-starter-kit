@@ -21,7 +21,7 @@ matches an allow rule in the user settings (or, in a folder you have trusted, th
 local settings), matches no deny or ask rule in any of them, and no managed policy is found (see managed()). Claude Code still applies its deny and ask rules to the
 rewritten command. Otherwise a person may be asked. `claude -p` cannot be asked: there it
 rewrites only when the command is allowed this way or the mode does not ask (NO_PROMPT).
-Turn off with PLAYBOOK_DISABLED_HOOKS=trim.
+Turn off with WORKBENCH_DISABLED_HOOKS=trim.
 """
 import collections
 import json
@@ -81,7 +81,7 @@ def filter_output(source, out, status=None, path=None):
     """
     log = None
     if path is None:
-        fd, path = tempfile.mkstemp(prefix="playbook-", suffix=".log")  # mode 0600
+        fd, path = tempfile.mkstemp(prefix="workbench-", suffix=".log")  # mode 0600
         log = os.fdopen(fd, "wb")
     ok = status == 0
     keep_all, keep = (OK_KEEP_ALL, OK_TAIL) if ok else (KEEP_ALL, TAIL)
@@ -187,7 +187,7 @@ def cut_log(source, out, keep_head, path):
 
 
 def log_path(key):
-    return os.path.join(tempfile.gettempdir(), "playbook-%s.log" % "".join(c for c in key if c.isalnum()))
+    return os.path.join(tempfile.gettempdir(), "workbench-%s.log" % "".join(c for c in key if c.isalnum()))
 
 
 def collect(key):
@@ -347,7 +347,7 @@ def main(argv=None):
         return collect(argv[1])
     if argv[:1] == ["--status"]:
         return report(int(argv[1]), argv[2])
-    if {"trim", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"trim", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())

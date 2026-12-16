@@ -17,11 +17,11 @@ for folder in (ROOT, ROOT / "tools", ROOT / "setup" / "hooks"):
 import doctor  # noqa: E402
 import install  # noqa: E402
 import pitfalls  # noqa: E402
-import playbook_compact as compact  # noqa: E402
+import workbench_compact as compact  # noqa: E402
 
 HOOKS = ROOT / "setup" / "hooks"
-OWN = ("PLAYBOOK_READONLY", "PLAYBOOK_OWNED_FILES", "PLAYBOOK_DISABLED_HOOKS", "CLAUDE_PROJECT_DIR",
-       "PLAYBOOK_FORCE_RULES", "PLAYBOOK_COACH")
+OWN = ("WORKBENCH_READONLY", "WORKBENCH_OWNED_FILES", "WORKBENCH_DISABLED_HOOKS", "CLAUDE_PROJECT_DIR",
+       "WORKBENCH_FORCE_RULES", "WORKBENCH_COACH")
 
 
 def temp(case):
@@ -78,7 +78,7 @@ class Trust(unittest.TestCase):
 
     def test_hooks_are_silent_until_trusted(self):
         env = {"CLAUDE_CONFIG_DIR": str(self.config)}
-        for name, source in (("playbook_session.py", "startup"), ("playbook_compact.py", "compact")):
+        for name, source in (("workbench_session.py", "startup"), ("workbench_compact.py", "compact")):
             data = {"cwd": str(self.project), "source": source}
             trust(self.config, self.project, value=False)
             self.assertNotIn("PLANTED", run_hook(name, data, **env), name)
@@ -167,7 +167,7 @@ class ScopeFromSubfolder(unittest.TestCase):
 
     def denied(self, path, cwd):
         data = {"tool_name": "Edit", "cwd": str(cwd), "tool_input": {"file_path": str(path)}}
-        return bool(run_hook("playbook_edit_guard.py", data))
+        return bool(run_hook("workbench_edit_guard.py", data))
 
     def test_scope_is_found_above_cwd_and_relative_to_its_root(self):
         cwd = self.root / "src" / "deep"
@@ -187,22 +187,22 @@ class ScopeFromSubfolder(unittest.TestCase):
 
 class DoctorImports(unittest.TestCase):
     def test_imported_hooks_count_as_used(self):
-        found = doctor.needed(["playbook_session.py"])
-        self.assertLessEqual({"playbook_compact.py", "playbook_state.py", "playbook_trim_tests.py"}, found)
+        found = doctor.needed(["workbench_session.py"])
+        self.assertLessEqual({"workbench_compact.py", "workbench_state.py", "workbench_trim_tests.py"}, found)
         self.assertLessEqual(doctor.needed(install.HOOKS), set(install.HOOKS))
 
     def test_missing_library_fails_and_uninstall_removes_the_new_hooks(self):
         claude, project = temp(self), temp(self)
         with contextlib.redirect_stdout(io.StringIO()):
             install.main(["--claude-dir", str(claude), "--apply"])
-            names = ("playbook_state.py", "playbook_edit_guard.py")
+            names = ("workbench_state.py", "workbench_edit_guard.py")
             self.assertTrue(all((claude / "hooks" / n).is_file() for n in names))
-            self.assertIn("playbook_dispatch.py", (claude / "settings.json").read_text(encoding="utf-8"))
+            self.assertIn("workbench_dispatch.py", (claude / "settings.json").read_text(encoding="utf-8"))
             self.assertEqual(install.main(["--claude-dir", str(claude), "--check"]), 0)
-            (claude / "hooks" / "playbook_state.py").unlink()
+            (claude / "hooks" / "workbench_state.py").unlink()
             self.assertEqual(install.main(["--claude-dir", str(claude), "--check"]), 1)
             failed = [r["message"] for r in doctor.diagnose(claude, project) if r["level"] == "FAIL"]
-            self.assertIn("hooks/playbook_state.py is missing", failed)
+            self.assertIn("hooks/workbench_state.py is missing", failed)
             install.main(["--claude-dir", str(claude), "--uninstall"])
         self.assertFalse(any((claude / "hooks" / n).exists() for n in names))
 

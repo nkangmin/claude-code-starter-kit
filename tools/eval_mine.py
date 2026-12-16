@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Finds candidate failures in local session logs for an eval set. Read-only on the logs.
 
-  python3 tools/eval_mine.py [--out FILE]   default ~/.claude/playbook-evals/candidates.jsonl
+  python3 tools/eval_mine.py [--out FILE]   default ~/.claude/workbench-evals/candidates.jsonl
 
 A candidate is a turn the user corrected ("아니", "다시", "wrong", ...), interrupted,
 or a tool call the user rejected with a reason. Each line keeps the task prompt that
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setup", "hooks"))
-from playbook_stop import prompt  # noqa: E402
+from workbench_stop import prompt  # noqa: E402
 
 CORRECTION = re.compile(r"^\s*(아니|아뇨|틀렸|틀린|잘못|다시 해|다시해|그게 아니|그거 말고|안 ?돼|왜 안|"
                         r"no\b|nope\b|wrong\b|that'?s not|not what|undo\b|revert\b|stop\b)", re.I)
@@ -63,7 +63,7 @@ def candidates(items, source):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", default="~/.claude/playbook-evals/candidates.jsonl")
+    ap.add_argument("--out", default="~/.claude/workbench-evals/candidates.jsonl")
     args = ap.parse_args(argv)
     found = []
     for path in sorted(glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl"))):

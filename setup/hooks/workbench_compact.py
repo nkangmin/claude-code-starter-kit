@@ -5,11 +5,11 @@ back in context (idea from planning-with-files).
 CLAUDE.md is already re-read after compaction, so rules are not re-injected;
 only the first of PROGRESS_FILES found in the project root, last 8,000 characters
 (hook context is capped at 10,000), plus at most 1,500 characters of .claude/pitfalls.md
-(playbook_session.py adds the same at session start). Silent when there is neither.
+(workbench_session.py adds the same at session start). Silent when there is neither.
 The pitfalls file is added only for a project (or a child of one) whose trust dialog was
 accepted, so a freshly cloned repository cannot put text in context through it. The same holds for
 the progress file, which is also read only if it is a real file of the project (no link out of it, no hardlink).
-Turn off with PLAYBOOK_DISABLED_HOOKS=compact.
+Turn off with WORKBENCH_DISABLED_HOOKS=compact.
 """
 import json
 import os
@@ -35,7 +35,7 @@ def inside(path, root):
 def trusted_project(root):
     """The trim hook's trust check, refusing a config folder the project itself could have written:
     a relative one, or one inside the project (a project's env settings can move it there)."""
-    from playbook_trim_tests import trusted
+    from workbench_trim_tests import trusted
     home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~")
     return os.path.isabs(home) and not inside(home, root) and trusted(root)
 
@@ -79,14 +79,14 @@ def progress(folder):
 def forget_orch(data):
     """A compaction resets the orchestrate guard's per-turn state; the user's approval stays."""
     try:
-        from playbook_state import state_dir, state_key
+        from workbench_state import state_dir, state_key
         path = os.path.join(state_dir(), "orch-%s.json" % state_key(data.get("session_id")))
         with open(path, encoding="utf-8") as f:
             old = json.load(f)
         keep = {k: old[k] for k in ("approved", "arm_offset", "denied_offset", "pending") if isinstance(old, dict) and old.get(k)} \
             if isinstance(old, dict) else {}
         if keep:
-            from playbook_state import write_json_atomic
+            from workbench_state import write_json_atomic
             write_json_atomic(path, keep)
         else:
             os.remove(path)
@@ -95,7 +95,7 @@ def forget_orch(data):
 
 
 def main():
-    if {"compact", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"compact", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())

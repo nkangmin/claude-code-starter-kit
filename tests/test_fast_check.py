@@ -13,9 +13,9 @@ from unittest import mock
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_fast_check as fast  # noqa: E402
-import playbook_read_guard as guard  # noqa: E402
-import playbook_stop as stop  # noqa: E402
+import workbench_fast_check as fast  # noqa: E402
+import workbench_read_guard as guard  # noqa: E402
+import workbench_stop as stop  # noqa: E402
 
 
 class Temp(unittest.TestCase):
@@ -24,7 +24,7 @@ class Temp(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
         self.env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.dir / "config"),
-                        PLAYBOOK_STATE_DIR=str(self.dir / "state"), PLAYBOOK_DISABLED_HOOKS="")
+                        WORKBENCH_STATE_DIR=str(self.dir / "state"), WORKBENCH_DISABLED_HOOKS="")
 
     def write(self, name, content):
         path = self.dir / name
@@ -42,7 +42,7 @@ class Temp(unittest.TestCase):
 
 class FastCheck(Temp):
     def message(self, path, **env):
-        out = self.hook("playbook_fast_check.py", {"tool_input": {"file_path": path}}, **env)
+        out = self.hook("workbench_fast_check.py", {"tool_input": {"file_path": path}}, **env)
         return out and out["additionalContext"]
 
     def test_errors_give_name_and_place_but_no_source(self):
@@ -68,9 +68,9 @@ class FastCheck(Temp):
     def test_disabled_and_bad_input(self):
         path = self.write("a.py", "(")
         for name in ("fastcheck", "all"):
-            self.assertIsNone(self.message(path, PLAYBOOK_DISABLED_HOOKS=name))
+            self.assertIsNone(self.message(path, WORKBENCH_DISABLED_HOOKS=name))
         for payload in (b"junk", {}, {"tool_input": {"file_path": str(self.dir / "gone.py")}}):
-            self.assertIsNone(self.hook("playbook_fast_check.py", payload))
+            self.assertIsNone(self.hook("workbench_fast_check.py", payload))
 
     def test_each_call_is_quick(self):
         for name, text in (("a.py", "x = 1\n" * 20000), ("b.json", json.dumps(list(range(50000)))),
@@ -85,7 +85,7 @@ class Repeat(Temp):
         tool_input = {k: extra.pop(k) for k in ("offset", "limit", "pages") if k in extra}
         data = dict({"tool_name": "Read", "session_id": "s-1", "transcript_path": "t",
                      "tool_input": dict(tool_input, file_path=path)}, **extra)
-        out = self.hook("playbook_read_guard.py", data)
+        out = self.hook("workbench_read_guard.py", data)
         return out and out["permissionDecisionReason"]
 
     def test_denied_once_then_passes_and_rearms(self):
@@ -108,7 +108,7 @@ class Repeat(Temp):
         self.assertIn("KB", self.read(big, session_id="../s 2"))
         self.assertFalse((self.dir / "state").exists())
         path = self.write("a.txt", "hello")
-        with mock.patch.dict(os.environ, {"PLAYBOOK_STATE_DIR": str(self.dir / "state")}):
+        with mock.patch.dict(os.environ, {"WORKBENCH_STATE_DIR": str(self.dir / "state")}):
             for offset in range(205):
                 guard.repeat_read({"session_id": "../s 2", "tool_input": {"file_path": path, "offset": offset}})
         state = self.dir / "state" / "reads-s2.json"

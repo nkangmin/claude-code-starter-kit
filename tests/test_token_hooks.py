@@ -17,17 +17,17 @@ from unittest import mock
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_context  # noqa: E402
-import playbook_guard  # noqa: E402
-import playbook_nudge as nudge  # noqa: E402
-import playbook_read_guard as guard  # noqa: E402
-import playbook_trim_tests as trim  # noqa: E402
+import workbench_context  # noqa: E402
+import workbench_guard  # noqa: E402
+import workbench_nudge as nudge  # noqa: E402
+import workbench_read_guard as guard  # noqa: E402
+import workbench_trim_tests as trim  # noqa: E402
 
 
 class Trim(unittest.TestCase):
     def rewritten(self, command, mode="bypassPermissions", cwd=None, entry="cli", **extra):
         data = {"permission_mode": mode, "cwd": cwd, "tool_input": dict(extra, command=command)}
-        out = subprocess.run([sys.executable, str(HOOKS / "playbook_trim_tests.py")],
+        out = subprocess.run([sys.executable, str(HOOKS / "workbench_trim_tests.py")],
                              input=json.dumps(data).encode(), env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT=entry),
                              capture_output=True, check=True).stdout
         return json.loads(out)["hookSpecificOutput"]["updatedInput"]["command"] if out else None
@@ -87,7 +87,7 @@ class Trim(unittest.TestCase):
     def test_killed_run_has_said_where_its_output_is(self):
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder)
-        collector = subprocess.Popen([sys.executable, str(HOOKS / "playbook_trim_tests.py"), "--collect", "cut"],
+        collector = subprocess.Popen([sys.executable, str(HOOKS / "workbench_trim_tests.py"), "--collect", "cut"],
                                      stdin=subprocess.PIPE, stderr=subprocess.PIPE,
                                      env=dict(os.environ, TMPDIR=str(folder)))
         with collector:
@@ -159,7 +159,7 @@ class Trim(unittest.TestCase):
                 self.assertEqual(result.returncode, code, (shell, result.stderr))
                 lines = result.stdout.decode().splitlines()
                 self.assertEqual(len(lines), 16 if code == 0 else 81, shell)
-                log = next(folder.glob("playbook-*.log"))
+                log = next(folder.glob("workbench-*.log"))
                 self.assertEqual((log.stat().st_mode & 0o777, len(log.read_bytes().splitlines())), (0o600, 300))
 
     def test_bytes_that_are_not_utf8_pass_through(self):
@@ -171,14 +171,14 @@ class Trim(unittest.TestCase):
 class CommandGuard(unittest.TestCase):
     def test_quoted_program_names_are_still_checked(self):
         for command in ('"rm" -rf ~/project', "'rm' -r src", '"git" push --force origin main', '"sudo" rm -rf /'):
-            self.assertIsNotNone(playbook_guard.check(command), command)
+            self.assertIsNotNone(workbench_guard.check(command), command)
         for command in ('grep "rm" -r docs', 'git commit -m "sudo" -a'):
-            self.assertIsNone(playbook_guard.check(command), command)
+            self.assertIsNone(workbench_guard.check(command), command)
 
     def test_tmpdir_is_exempt_only_when_it_cannot_be_empty(self):
         for command in ("rm -rf $TMPDIR/home", "rm -rf ${TMPDIR}/home"):
-            self.assertEqual(playbook_guard.check(command), "recursive delete", command)
-        self.assertIsNone(playbook_guard.check('rm -rf "${TMPDIR:?}/build"'))
+            self.assertEqual(workbench_guard.check(command), "recursive delete", command)
+        self.assertIsNone(workbench_guard.check('rm -rf "${TMPDIR:?}/build"'))
 
 
 class ReadGuard(unittest.TestCase):
@@ -253,13 +253,13 @@ class OpaqueBlob(unittest.TestCase):
 
 class Context(unittest.TestCase):
     def test_advice_gets_firmer_by_tier(self):
-        first, step = playbook_context.FIRST, playbook_context.STEP
-        notes = [playbook_context.note(first + i * step, 0)[0] for i in range(3)]
+        first, step = workbench_context.FIRST, workbench_context.STEP
+        notes = [workbench_context.note(first + i * step, 0)[0] for i in range(3)]
         self.assertEqual(len(set(t.split("rereads it.")[1] for t in notes)), 3)
         for text in notes:
             self.assertIn("/handoff", text)
         for prompt in ("계속", "go"):
-            self.assertEqual(len({playbook_context.user_message(first + i * step, prompt)[-30:] for i in range(3)}), 3)
+            self.assertEqual(len({workbench_context.user_message(first + i * step, prompt)[-30:] for i in range(3)}), 3)
 
 
 if __name__ == "__main__":

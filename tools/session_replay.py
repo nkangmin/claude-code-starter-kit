@@ -12,8 +12,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setup", "hooks"))
-from playbook_nudge import LIMIT, streak  # noqa: E402
-from playbook_stop import prompt, unverified  # noqa: E402
+from workbench_nudge import LIMIT, streak  # noqa: E402
+from workbench_stop import prompt, unverified  # noqa: E402
 
 
 def load(path):

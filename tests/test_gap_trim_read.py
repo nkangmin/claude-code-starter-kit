@@ -15,9 +15,9 @@ from unittest import mock
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_read_guard as guard  # noqa: E402
-import playbook_state as state  # noqa: E402
-import playbook_trim_tests as trim  # noqa: E402
+import workbench_read_guard as guard  # noqa: E402
+import workbench_state as state  # noqa: E402
+import workbench_trim_tests as trim  # noqa: E402
 
 OLD = time.time() - 15 * 86400
 
@@ -105,9 +105,9 @@ class Permission(unittest.TestCase):
     def run_hook(self, command, mode="default", **rules):
         (self.dir / "settings.json").write_text(json.dumps({"permissions": rules}), encoding="utf-8")
         env = dict(os.environ, CLAUDE_CODE_ENTRYPOINT="cli", CLAUDE_CONFIG_DIR=str(self.dir),
-                   CLAUDE_PROJECT_DIR=str(self.dir), PLAYBOOK_DISABLED_HOOKS="")
+                   CLAUDE_PROJECT_DIR=str(self.dir), WORKBENCH_DISABLED_HOOKS="")
         data = {"permission_mode": mode, "cwd": str(self.dir), "tool_input": {"command": command}}
-        out = subprocess.run([sys.executable, str(HOOKS / "playbook_trim_tests.py")], env=env,
+        out = subprocess.run([sys.executable, str(HOOKS / "workbench_trim_tests.py")], env=env,
                              input=json.dumps(data).encode(), capture_output=True, check=True).stdout
         return json.loads(out)["hookSpecificOutput"] if out else None
 
@@ -135,10 +135,10 @@ class Permission(unittest.TestCase):
 
 
 class OldLogs(unittest.TestCase):
-    OURS = ("playbook-0123456789abcdef.log", "playbook-head0123456789abcdef.log",
-            "playbook-tail0123456789abcdef.log")
-    OTHERS = ("playbook-abc.log", "playbook-mid0123456789abcdef.log", "playbook-0123456789abcdef.log.bak",
-              "xplaybook-0123456789abcdef.log", "playbook-FEDCBA9876543210.log", "other.log", "context-s1")
+    OURS = ("workbench-0123456789abcdef.log", "workbench-head0123456789abcdef.log",
+            "workbench-tail0123456789abcdef.log")
+    OTHERS = ("workbench-abc.log", "workbench-mid0123456789abcdef.log", "workbench-0123456789abcdef.log.bak",
+              "xworkbench-0123456789abcdef.log", "workbench-FEDCBA9876543210.log", "other.log", "context-s1")
 
     def put(self, path, mtime=OLD):
         path.write_bytes(b"1")
@@ -148,10 +148,10 @@ class OldLogs(unittest.TestCase):
         temp, own = folder(self), folder(self)
         for name in self.OURS + self.OTHERS:
             self.put(temp / name)
-        self.put(temp / "playbook-ffffffffffffffff.log", time.time())
-        (temp / "playbook-eeeeeeeeeeeeeeee.log").mkdir()
-        os.utime(temp / "playbook-eeeeeeeeeeeeeeee.log", (OLD, OLD))
-        keep = sorted(self.OTHERS + ("playbook-ffffffffffffffff.log", "playbook-eeeeeeeeeeeeeeee.log"))
+        self.put(temp / "workbench-ffffffffffffffff.log", time.time())
+        (temp / "workbench-eeeeeeeeeeeeeeee.log").mkdir()
+        os.utime(temp / "workbench-eeeeeeeeeeeeeeee.log", (OLD, OLD))
+        keep = sorted(self.OTHERS + ("workbench-ffffffffffffffff.log", "workbench-eeeeeeeeeeeeeeee.log"))
         with mock.patch.object(state.tempfile, "gettempdir", return_value=str(temp)):
             state.gc(str(own))
             self.assertEqual(sorted(os.listdir(temp)), keep)

@@ -71,10 +71,10 @@ python3 install.py --uninstall
 | 편집 가드 (편집 도구) | 수정 범위를 정하지 않으면 조용하다. 정하면 범위 밖 수정을 거부한다([13](docs/ko/13-install.md)) |
 | 출력 줄이기 (Bash) | 단순한 테스트·빌드·린트 명령과, 범위를 정하지 않은 `git log`, `git diff`, `git show`, `docker logs`, `docker compose logs`, `kubectl logs`(이들은 확인창이 새로 뜨지 않을 때만)를 출력이 짧아지게 고쳐 쓴다. 원래 명령이 내 allow 규칙으로 이미 허용되고, deny·ask 규칙에 걸리지 않고, 조직 관리 정책이 감지되지 않을 때만 "allow"로 답한다 |
 | 읽기 가드 (Read, Grep, Glob) | 큰 파일 통째 읽기(로그·데이터 파일은 더 엄격)와 의존성 폴더 전체 검색을 막고, 중복 읽기는 한 번, 반복이 심하거나 무작위처럼 보이거나 줄이 아주 긴(base64, 압축 번들) 파일은 limit을 주기 전까지 막고, Grep 출력을 제한한다 |
-| 문법 검사 (편집 뒤) | 고친 Python, JSON, Markdown, TOML(Python 3.11+), XML(`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) 파일을 검사해 오류를 알린다. `PLAYBOOK_DISABLED_HOOKS=fastcheck`로 끈다 |
-| 오케스트레이터 가드 (편집 전) | 위험 경로(auth, payment, migration, deploy 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, `PLAN.md`·승인·오케스트레이터 실행이 없는 동안 계속 거절한다(거절 직후 쓴 `PLAN.md`는 사용자가 답할 때까지 보류한다). 테스트와 `PLAN.md`는 제외. `PLAYBOOK_DISABLED_HOOKS=orchestrate`로 끈다 |
+| 문법 검사 (편집 뒤) | 고친 Python, JSON, Markdown, TOML(Python 3.11+), XML(`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) 파일을 검사해 오류를 알린다. `WORKBENCH_DISABLED_HOOKS=fastcheck`로 끈다 |
+| 오케스트레이터 가드 (편집 전) | 위험 경로(auth, payment, migration, deploy 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, `PLAN.md`·승인·오케스트레이터 실행이 없는 동안 계속 거절한다(거절 직후 쓴 `PLAN.md`는 사용자가 답할 때까지 보류한다). 테스트와 `PLAN.md`는 제외. `WORKBENCH_DISABLED_HOOKS=orchestrate`로 끈다 |
 | 라우터 (요청마다) | 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하고, 모드 전환·되돌리기·카탈로그·핸드오프도 일상어로 안내하고, 다른 작업 모드에 맞는 요청이면 세션·모드당 한 번 알린다(짧은 "응"이면 전환한다). 슬래시 명령과 일반 요청에는 조용하다. `router`로 끈다 |
-| 디스패처 (`playbook_dispatch.py`) | 한 이벤트의 훅을 파이썬 프로세스 하나로 실행한다(pre-bash 2→1, pre-edit 2→1, user-prompt 3→1, session-start 2→1). 각 훅은 단독으로도 동작하고 `PLAYBOOK_DISABLED_HOOKS`는 그대로다. 기존 항목과 디스패처 항목이 함께 돌면 `tools/doctor.py`가 경고한다 |
+| 디스패처 (`workbench_dispatch.py`) | 한 이벤트의 훅을 파이썬 프로세스 하나로 실행한다(pre-bash 2→1, pre-edit 2→1, user-prompt 3→1, session-start 2→1). 각 훅은 단독으로도 동작하고 `WORKBENCH_DISABLED_HOOKS`는 그대로다. 기존 항목과 디스패처 항목이 함께 돌면 `tools/doctor.py`가 경고한다 |
 | 세션·입력·압축·실패 알림 | 작업 규칙, 모호한 요청 확인, 컨텍스트 크기, 진행 파일, 반복 실패를 Claude의 컨텍스트에 짧게 덧붙인다 |
 
 - **가드가 함께 묻는 고위험 명령:** DB 클라이언트에 보내는 파괴적 SQL, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, 배포 명령(`vercel --prod`, `kubectl apply`, `helm upgrade` 등), DB 초기화, 패키지 공개, 비밀 키 파일 읽기, 환경 변수 덤프, 비밀 변수 출력(`echo $API_TOKEN`), `kubectl drain`/`cordon`, 재귀 `gsutil rm`. 파일에서 읽는 SQL과 인터프리터가 실행하는 코드는 보지 못한다.
@@ -82,7 +82,7 @@ python3 install.py --uninstall
 - **쓰는 것:** `~/.claude`의 작은 상태 파일(14일 뒤 삭제), 임시 폴더의 비공개 로그(테스트 전체 출력).
 - **네트워크:** `/hf-models`나 에이전트를 쓸 때만. `curl`로 Hugging Face 공개 API 검색, Claude Code 자체 도구와 권한으로 웹 페이지 읽기.
 - **알려진 한계:** Bash로 쓰는 파일은 편집 훅을 우회한다. Claude가 직접 쓴 `PLAN.md`도 계획으로 인정된다. 압축 뒤 진행 파일은 신뢰한 프로젝트에만 넣는다.
-- **끄기:** `PLAYBOOK_DISABLED_HOOKS`(예: `trim`)를 설정하거나 플러그인을 제거한다.
+- **끄기:** `WORKBENCH_DISABLED_HOOKS`(예: `trim`)를 설정하거나 플러그인을 제거한다.
 - **보안 경계가 아니다:** 가드는 실수를 잡는 장치라 바꿔 쓴 명령은 지나갈 수 있다. 권한 규칙과 샌드박스를 켜 둔다([04](docs/ko/04-permissions-sandbox.md)).
 
 **프로젝트 하나에만:** [templates/basic](templates/basic)을 프로젝트 루트에 복사하고 `<...>` 줄을 채운다.
@@ -91,7 +91,7 @@ python3 install.py --uninstall
 미리보기(`python3 install.py --lang ko --agents`, 경로 줄임):
 ```text
   - add permissions.deny: Read(**/.env)
-  - add PreToolUse hook (Bash): python3 "$HOME/.claude/hooks/playbook_guard.py"
+  - add PreToolUse hook (Bash): python3 "$HOME/.claude/hooks/workbench_guard.py"
   - copy agents/scout.md
   - copy skills/kit-init/SKILL.md
   - append rules to CLAUDE.md (ko)
@@ -99,7 +99,7 @@ Dry run: nothing was written. Add --apply to install.
 ```
 위험한 명령과, 커밋 메시지 안에 같은 글자가 있을 때의 가드:
 ```text
-git push origin +main                     -> 묻기: "Playbook guard: force push"
+git push origin +main                     -> 묻기: "Workbench guard: force push"
 git commit -m "never rm -rf or cat .env"  -> 허용 (따옴표 안 글자는 자료)
 ```
 

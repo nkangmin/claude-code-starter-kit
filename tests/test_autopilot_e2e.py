@@ -1,4 +1,4 @@
-"""Multi-turn end-to-end: playbook_dispatch.py as a subprocess, fresh config dir and session per test."""
+"""Multi-turn end-to-end: workbench_dispatch.py as a subprocess, fresh config dir and session per test."""
 import json
 import os
 import subprocess
@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DISPATCH = ROOT / "setup" / "hooks" / "playbook_dispatch.py"
+DISPATCH = ROOT / "setup" / "hooks" / "workbench_dispatch.py"
 
 
 class Session:
@@ -22,7 +22,7 @@ class Session:
         self.project.mkdir()
         self.sid = "e2e-" + os.path.basename(self.tmp.name)
         self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(("PLAYBOOK_", "CLAUDE_"))}
+                    if not k.startswith(("WORKBENCH_", "CLAUDE_"))}
         self.env.update(CLAUDE_CONFIG_DIR=str(self.config), CLAUDE_PROJECT_DIR=str(self.project),
                         PYTHONUTF8="1")
 
@@ -76,7 +76,7 @@ class AutopilotE2E(unittest.TestCase):
         (self.s.project / "PLAN.md").write_text(text, encoding="utf-8")
 
     def orch_state(self):
-        files = list(self.s.config.glob("playbook-state/orch-*.json")) or list(self.s.config.rglob("orch-*.json"))
+        files = list(self.s.config.glob("workbench-state/orch-*.json")) or list(self.s.config.rglob("orch-*.json"))
         return json.loads(files[0].read_text(encoding="utf-8")) if files else {}
 
     def test_l3_change_blocks_until_user_approves(self):

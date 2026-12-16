@@ -31,7 +31,7 @@ def config_dir():
 
 def set_coach(value):
     """Save "on" or "off", private to this user where the system supports it."""
-    folder = config_dir() / "playbook-state"
+    folder = config_dir() / "workbench-state"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / "coach"
     with os.fdopen(os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:

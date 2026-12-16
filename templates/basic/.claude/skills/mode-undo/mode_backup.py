@@ -18,7 +18,7 @@ One-call batch commands (a plan is JSON; plugin calls always use --scope user an
   reset-exec [--include-orphans] [--clear-cache] [--dry-run]   back to the baseline (the backup is kept for /mode-undo)
   render-cards [--plan FILE|stdin | --from-plan MODE] [--lang L] [--html [OUT]] [--open]   cards via catalog_render.py
   live-cards [--lang ko|en] [--html [OUT]] [--open]   cards of the real on/off state (read-only; works from any folder)
-Env PLAYBOOK_CLAUDE_BIN overrides the claude executable (a path or a JSON argv list).
+Env WORKBENCH_CLAUDE_BIN overrides the claude executable (a path or a JSON argv list).
 
 Files under --claude-dir (default ~/.claude): mode, mode-backup.json, mode-backup.history/, skills-off/,
 agents-off/, mode-research-cache.json. Nothing is deleted or overwritten in the backup chain or the item folders.
@@ -120,7 +120,7 @@ class Store:
     def protected(self):
         names = set(PROTECTED)
         try:
-            files = json.loads((self.root / "playbook-manifest.json").read_text(encoding="utf-8-sig"))["files"]
+            files = json.loads((self.root / "workbench-manifest.json").read_text(encoding="utf-8-sig"))["files"]
             names.update(key.split("/")[1] for key in files if key.startswith("skills/"))
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -550,7 +550,7 @@ def which_claude():
 
 
 def claude_argv():
-    env = os.environ.get("PLAYBOOK_CLAUDE_BIN")
+    env = os.environ.get("WORKBENCH_CLAUDE_BIN")
     if env:
         if env.lstrip().startswith("["):
             try:
@@ -794,7 +794,7 @@ def plan_mode(store, args):
         extra = payload(args)
     plan = plan_core(store, mode, lang_of(args), args.project_dir or os.getcwd(), extra)
     if args.out or args.save_plan:
-        target = Path(os.path.expanduser(args.out)) if args.out else store.root / "playbook-state" / "mode-plan.json"
+        target = Path(os.path.expanduser(args.out)) if args.out else store.root / "workbench-state" / "mode-plan.json"
         if os.path.islink(target):
             raise Bad("refusing to write through a symlink: %s" % target)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1064,7 +1064,7 @@ def main(argv=None):
     ap.add_argument("--plan", help="apply-plan, render-cards: plan JSON file (default stdin)")
     ap.add_argument("--from-plan", help="render-cards: build the plan for this MODE first")
     ap.add_argument("--out", help="plan-mode: write the plan JSON to this file")
-    ap.add_argument("--save-plan", action="store_true", help="plan-mode: write to <claude dir>/playbook-state/mode-plan.json")
+    ap.add_argument("--save-plan", action="store_true", help="plan-mode: write to <claude dir>/workbench-state/mode-plan.json")
     ap.add_argument("--lang", default=None)
     ap.add_argument("--project-dir")
     ap.add_argument("--html", nargs="?", const="", default=None)

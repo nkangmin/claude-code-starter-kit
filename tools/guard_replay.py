@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replays past Bash commands from local session logs through the playbook guard.
+"""Replays past Bash commands from local session logs through the workbench guard.
 
 Shows how often the guard would have asked, and for which commands, so its
 false alarms can be measured (idea from gstack's guard replay). Read-only.
@@ -7,7 +7,7 @@ false alarms can be measured (idea from gstack's guard replay). Read-only.
 import collections, glob, json, os, re, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setup", "hooks"))
-from playbook_guard import ASK, check
+from workbench_guard import ASK, check
 
 commands, asked = set(), collections.Counter()
 for f in glob.glob(os.path.expanduser("~/.claude/projects/**/*.jsonl"), recursive=True):

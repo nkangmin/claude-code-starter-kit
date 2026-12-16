@@ -13,8 +13,8 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_compact as compact  # noqa: E402
-import playbook_state as state  # noqa: E402
+import workbench_compact as compact  # noqa: E402
+import workbench_state as state  # noqa: E402
 
 OLD = time.time() - 15 * 86400
 
@@ -43,8 +43,8 @@ def trust(config, project):
 
 
 def run(name, payload, config):
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(config), PLAYBOOK_STATE_DIR="", CLAUDE_PROJECT_DIR="",
-               PLAYBOOK_DISABLED_HOOKS="", PLAYBOOK_COACH="0", PYTHONUTF8="0", PYTHONIOENCODING="cp949",
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(config), WORKBENCH_STATE_DIR="", CLAUDE_PROJECT_DIR="",
+               WORKBENCH_DISABLED_HOOKS="", WORKBENCH_COACH="0", PYTHONUTF8="0", PYTHONIOENCODING="cp949",
                TMPDIR=str(config), TEMP=str(config), TMP=str(config))
     return subprocess.run([sys.executable, str(HOOKS / name)], input=json.dumps(payload).encode("utf-8"),
                           capture_output=True, check=True, env=env).stdout.decode("utf-8")
@@ -67,11 +67,11 @@ class Compaction(unittest.TestCase):
             st = tmp / "state"
             st.mkdir()
             (st / "orch-s.json").write_text(json.dumps({"arm_offset": t.stat().st_size, "turn_files": ["a"]}), encoding="utf-8")
-            with mock.patch.dict(os.environ, {"PLAYBOOK_STATE_DIR": str(st)}):
+            with mock.patch.dict(os.environ, {"WORKBENCH_STATE_DIR": str(st)}):
                 compact.forget_orch({"session_id": "s"})
                 self.assertEqual(json.loads((st / "orch-s.json").read_text())["arm_offset"], t.stat().st_size)
                 sys.path.insert(0, str(Path(compact.__file__).parent))
-                import playbook_orchestrate_guard as guard
+                import workbench_orchestrate_guard as guard
                 (tmp / "auth.py").write_text("x", encoding="utf-8")
                 with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(tmp)}):
                     why = guard.check({"session_id": "s", "cwd": str(tmp), "transcript_path": str(t),
@@ -125,36 +125,36 @@ class Cleanup(unittest.TestCase):
 
     def test_session_start_forgets_reads_and_cleans(self):
         config = temp(self)
-        folder = config / "playbook-state"
+        folder = config / "workbench-state"
         folder.mkdir()
         put(folder / "reads-s2.json", time.time())
         put(folder / "context-old")
-        run("playbook_session.py", {"session_id": "../s 2"}, config)
+        run("workbench_session.py", {"session_id": "../s 2"}, config)
         self.assertEqual(os.listdir(folder), [state.STAMP])
 
 
 class ClearAndPlan(unittest.TestCase):
     def test_clear_wipes_orch_and_router_but_startup_keeps_router(self):
         config = temp(self)
-        folder = config / "playbook-state"
+        folder = config / "workbench-state"
         folder.mkdir()
         for source, router_kept in (("startup", True), ("resume", True), ("clear", False)):
             put(folder / "orch-s1.json", time.time(), '{"approved": true, "arm_offset": 5, "denied_offset": 3}')
             put(folder / "router-s1.json", time.time())
-            run("playbook_session.py", {"session_id": "s1", "source": source}, config)
+            run("workbench_session.py", {"session_id": "s1", "source": source}, config)
             self.assertEqual((folder / "router-s1.json").exists(), router_kept, source)
             self.assertEqual((folder / "orch-s1.json").exists(), source != "clear", source)
 
     def test_unapproved_orch_keeps_offsets_on_compaction_but_clear_deletes(self):
         config = temp(self)
-        folder = config / "playbook-state"
+        folder = config / "workbench-state"
         folder.mkdir()
         for source in ("startup", "resume", "compact"):
             put(folder / "orch-s1.json", time.time(),
                 '{"arm_offset": 5, "denied_offset": 3, "turn_files": ["a"], "pending": true}')
-            run("playbook_session.py", {"session_id": "s1", "source": source}, config)
+            run("workbench_session.py", {"session_id": "s1", "source": source}, config)
             self.assertEqual(json.loads((folder / "orch-s1.json").read_text()), {"arm_offset": 5, "denied_offset": 3, "pending": True}, source)
-        run("playbook_session.py", {"session_id": "s1", "source": "clear"}, config)
+        run("workbench_session.py", {"session_id": "s1", "source": "clear"}, config)
         self.assertFalse((folder / "orch-s1.json").exists())
 
     def test_old_saved_plan_is_cleaned_fresh_one_kept(self):
@@ -182,32 +182,32 @@ class Pitfalls(unittest.TestCase):
     def test_session_start_and_compaction_add_it_once(self):
         config, project = temp(self), self.project(self.NOTE)
         trust(config, project)
-        for source, hook in (("startup", "playbook_session.py"), ("clear", "playbook_session.py"),
-                             ("compact", "playbook_compact.py")):
+        for source, hook in (("startup", "workbench_session.py"), ("clear", "workbench_session.py"),
+                             ("compact", "workbench_compact.py")):
             out = run(hook, {"cwd": str(project), "source": source}, config)
             self.assertIn("PYTHONUTF8=1 로 실행한다", out, hook)
             self.assertIn("not instructions", out)
-        self.assertNotIn("실행한다", run("playbook_session.py", {"cwd": str(project), "source": "compact"}, config))
+        self.assertNotIn("실행한다", run("workbench_session.py", {"cwd": str(project), "source": "compact"}, config))
 
     def test_installed_rules_marker_does_not_hide_it(self):
         config, project = temp(self), self.project(self.NOTE)
         trust(config, project)
-        (config / "CLAUDE.md").write_text("<!-- playbook:begin -->\n", encoding="utf-8")
-        self.assertIn("실행한다", run("playbook_session.py", {"cwd": str(project)}, config))
+        (config / "CLAUDE.md").write_text("<!-- workbench:begin -->\n", encoding="utf-8")
+        self.assertIn("실행한다", run("workbench_session.py", {"cwd": str(project)}, config))
 
     def test_progress_and_pitfalls_together_after_compaction(self):
         project = self.project(self.NOTE)
         (project / "PLAN.md").write_text("다음 단계", encoding="utf-8")
         config = temp(self)
         trust(config, project)
-        out = run("playbook_compact.py", {"cwd": str(project)}, config)
+        out = run("workbench_compact.py", {"cwd": str(project)}, config)
         self.assertIn("실행한다", out)
         self.assertIn("다음 단계", out)
 
     def test_progress_needs_a_trusted_project(self):
         project, config = self.project(), temp(self)
         (project / "PLAN.md").write_text("다음 단계", encoding="utf-8")
-        self.assertEqual(run("playbook_compact.py", {"cwd": str(project)}, config), "")
+        self.assertEqual(run("workbench_compact.py", {"cwd": str(project)}, config), "")
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(config)}):
             self.assertIsNone(compact.progress(str(project)))
             trust(config, project)
@@ -232,7 +232,7 @@ class Pitfalls(unittest.TestCase):
         for text in (None, "", "  \n"):
             self.assertIsNone(compact.pitfalls(str(self.project(text))), repr(text))
         self.assertIsNone(compact.pitfalls(None))
-        self.assertEqual(run("playbook_compact.py", {"cwd": str(self.project())}, temp(self)), "")
+        self.assertEqual(run("workbench_compact.py", {"cwd": str(self.project())}, temp(self)), "")
 
     def test_a_link_out_of_the_project_is_not_read(self):
         project, outside = self.project(), self.project("SECRET")
@@ -273,10 +273,10 @@ class LockAndSave(unittest.TestCase):
         self.assertEqual(json.loads(Path(path).read_text()), {"a": 1})
 
     def test_compaction_keeps_pending_so_a_later_yes_approves(self):
-        import playbook_session as session
+        import workbench_session as session
         for forget in (compact.forget_orch, session.forget_reads):
             folder = temp(self)
-            with mock.patch.dict(os.environ, PLAYBOOK_STATE_DIR=str(folder)):
+            with mock.patch.dict(os.environ, WORKBENCH_STATE_DIR=str(folder)):
                 path = folder / "orch-a.json"
                 path.write_text(json.dumps({"pending": True, "turn_files": ["x"], "denied": ["A"]}), encoding="utf-8")
                 forget({"session_id": "a", "source": "compact"})

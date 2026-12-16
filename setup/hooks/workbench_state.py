@@ -18,7 +18,7 @@ STAMP = "gc-stamp"
 OWNED = re.compile(r"reads-[\w-]*\.(?:json|tmp)|(?:context|rot)-[\w-]+|(?:orch|router)-[\w-]+(?:\.json)?(?:\.lock)?|mode-plan\.json|tmp[a-z0-9_]{8}\.tmp")
 
 
-TRIM_LOG = re.compile(r"playbook-(?:head|tail)?[0-9a-f]{16}\.log")  # playbook_trim_tests.log_path()
+TRIM_LOG = re.compile(r"workbench-(?:head|tail)?[0-9a-f]{16}\.log")  # workbench_trim_tests.log_path()
 
 
 def state_key(session_id):
@@ -28,7 +28,7 @@ def state_key(session_id):
 
 def state_dir():
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    return os.environ.get("PLAYBOOK_STATE_DIR") or os.path.join(config, "playbook-state")
+    return os.environ.get("WORKBENCH_STATE_DIR") or os.path.join(config, "workbench-state")
 
 
 def write_json_atomic(path, obj):
@@ -109,7 +109,7 @@ def remove_old(folder, names, now):
 
 
 def gc(folder, now=None):
-    """Delete this playbook's state files and trim logs older than 14 days, at most once a day. Never raises."""
+    """Delete this workbench's state files and trim logs older than 14 days, at most once a day. Never raises."""
     try:
         now = time.time() if now is None else now
         if os.path.islink(folder) or not os.path.isdir(folder):

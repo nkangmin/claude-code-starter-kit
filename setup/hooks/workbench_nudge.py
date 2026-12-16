@@ -6,7 +6,7 @@ compared as hashes held in memory only.
 
 The streak is counted from the session log, so no state file and no hook on
 successful calls are needed. Silent otherwise. Turn off with
-PLAYBOOK_DISABLED_HOOKS=nudge.
+WORKBENCH_DISABLED_HOOKS=nudge.
 """
 import hashlib
 import json
@@ -14,16 +14,16 @@ import os
 import re
 import sys
 
-from playbook_math import bayesian_stuck_prob, damping_state
+from workbench_math import bayesian_stuck_prob, damping_state
 
 LIMIT = 3
 STUCK = 0.8  # P(stuck) from which to speak: crossed at the 3rd failure with the model's defaults
-# The form playbook_trim_tests.wrap() gives a command; its random key differs on every run.
-WRAPPED = re.compile(r'set -o pipefail; (.*) 2>&1 \| "[^"]*" "[^"]*playbook_trim_tests\.py" --collect \w+; .*')
-TEXT = ("Playbook: %d Bash calls in a row have failed (%s). Stop blind retries: send ONLY the error tail "
+# The form workbench_trim_tests.wrap() gives a command; its random key differs on every run.
+WRAPPED = re.compile(r'set -o pipefail; (.*) 2>&1 \| "[^"]*" "[^"]*workbench_trim_tests\.py" --collect \w+; .*')
+TEXT = ("Workbench: %d Bash calls in a row have failed (%s). Stop blind retries: send ONLY the error tail "
         "and path:line to a fresh debugger subagent.")
 
-SAME = ("Playbook: the same command failed twice. Do not run it again unchanged: find the cause first "
+SAME = ("Workbench: the same command failed twice. Do not run it again unchanged: find the cause first "
         "(for a failing test, hand only the error output to the debugger agent).")
 
 
@@ -118,7 +118,7 @@ def repeated(items, command, current=None):
 
 
 def main():
-    if {"nudge", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"nudge", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())

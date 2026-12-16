@@ -8,7 +8,7 @@
 ## What remains
 - `/document` and `/code` (`setup/commands/`, `templates/basic/.claude/commands/`): plain read-and-tell commands. They read connectors, plugins and skills and show what to turn on and off in a window; connectors are switched with approval.
 - `install.py --mods` and the usage-line-mode mod are kept (restore `mods/usage-line-mode` from git if missing).
-- `playbook_statusline.py` is unchanged; it shows the mode only if `~/.claude/mode` exists.
+- `workbench_statusline.py` is unchanged; it shows the mode only if `~/.claude/mode` exists.
 - Team, `/team`, `/handoff`, `/kit-init`, `/hf-models` are unchanged.
 
 ## Checks

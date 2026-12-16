@@ -17,11 +17,11 @@ sys.dont_write_bytecode = True
 for folder in (ROOT, SETUP / "hooks", SETUP / "skills" / "start"):
     sys.path.insert(0, str(folder))
 import install  # noqa: E402
-import playbook_context  # noqa: E402
-import playbook_nudge  # noqa: E402
-import playbook_read_guard  # noqa: E402
-import playbook_scope  # noqa: E402
-import playbook_trim_tests as trim  # noqa: E402
+import workbench_context  # noqa: E402
+import workbench_nudge  # noqa: E402
+import workbench_read_guard  # noqa: E402
+import workbench_scope  # noqa: E402
+import workbench_trim_tests as trim  # noqa: E402
 import scan  # noqa: E402
 
 
@@ -79,8 +79,8 @@ class Structure(unittest.TestCase):
                     self.assertEqual(len({a or b for a, b in files}), 1)
                     named.add(files[0][0])
         self.assertTrue(all((SETUP / "hooks" / n).is_file() for n in named))
-        self.assertEqual(named, {"playbook_dispatch.py", "playbook_read_guard.py", "playbook_fast_check.py",
-                                 "playbook_nudge.py"})  # the dispatcher imports the other hooks
+        self.assertEqual(named, {"workbench_dispatch.py", "workbench_read_guard.py", "workbench_fast_check.py",
+                                 "workbench_nudge.py"})  # the dispatcher imports the other hooks
 
     @unittest.skipIf(os.name == "nt", "needs a POSIX shell on PATH")
     def test_plugin_command_falls_back_when_python3_is_missing(self):
@@ -120,7 +120,7 @@ class Trim(unittest.TestCase):
             self.assertRegex(command, trim.PATTERN)
             self.assertIsNotNone(trim.PATTERN.fullmatch(command), command)
         for command in ("vitest --watch", "cargo test | head", "jest && rm x", "cargo publish", "echo pytest"):
-            out = run_hook("playbook_trim_tests.py", {"tool_input": {"command": command}})
+            out = run_hook("workbench_trim_tests.py", {"tool_input": {"command": command}})
             self.assertEqual(out, "", command)
 
     def filtered(self, lines):
@@ -150,47 +150,47 @@ class Guards(unittest.TestCase):
     def test_vague_requests(self):
         for prompt in ("이거 다 고쳐줘", "리팩토링해줘", "코드 좀 정리해", "fix everything", "refactor the codebase",
                        "clean up this", "make it better", "전부 알아서 수정해"):
-            self.assertTrue(playbook_scope.vague(prompt), prompt)
+            self.assertTrue(workbench_scope.vague(prompt), prompt)
         for prompt in ("src/app.py 리팩토링해줘", "fix the typo in the README title", "이 함수가 뭐 하는지 설명해줘",
                        "/orchestrate refactor everything", "add a --by option to report", "x" * 300 + " fix everything"):
-            self.assertFalse(playbook_scope.vague(prompt), prompt)
-        out = run_hook("playbook_scope.py", {"prompt": "다 고쳐줘"})
+            self.assertFalse(workbench_scope.vague(prompt), prompt)
+        out = run_hook("workbench_scope.py", {"prompt": "다 고쳐줘"})
         self.assertIn("proceed", json.loads(out)["hookSpecificOutput"]["additionalContext"])
 
     def test_grep_content_is_capped_and_explicit_limit_respected(self):
-        out = run_hook("playbook_read_guard.py", {"tool_name": "Grep", "tool_input": {"pattern": "x", "output_mode": "content"}})
+        out = run_hook("workbench_read_guard.py", {"tool_name": "Grep", "tool_input": {"pattern": "x", "output_mode": "content"}})
         updated = json.loads(out)["hookSpecificOutput"]["updatedInput"]
         self.assertEqual((updated["pattern"], updated["head_limit"]), ("x", 100))
         for tool_input in ({"pattern": "x"}, {"pattern": "x", "output_mode": "content", "head_limit": 0}):
-            self.assertEqual(run_hook("playbook_read_guard.py", {"tool_name": "Grep", "tool_input": tool_input}), "")
+            self.assertEqual(run_hook("workbench_read_guard.py", {"tool_name": "Grep", "tool_input": tool_input}), "")
 
     def test_logs_have_a_lower_read_limit(self):
         folder = temp_dir(self)
         for name, blocked in (("a.log", True), ("a.py", False)):
             (folder / name).write_text("line\n" * 2500)
-            self.assertEqual(bool(playbook_read_guard.reason({"file_path": str(folder / name)})), blocked, name)
+            self.assertEqual(bool(workbench_read_guard.reason({"file_path": str(folder / name)})), blocked, name)
 
     def test_same_command_failing_twice(self):
         def call(i, command):
             return [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": i, "name": "Bash",
                                                                     "input": {"command": command}}]}},
                     {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": i, "is_error": True}]}}]
-        self.assertTrue(playbook_nudge.repeated(call("1", "make"), "make"))
-        self.assertFalse(playbook_nudge.repeated(call("1", "ls x"), "make"))
+        self.assertTrue(workbench_nudge.repeated(call("1", "make"), "make"))
+        self.assertFalse(workbench_nudge.repeated(call("1", "ls x"), "make"))
 
     def test_context_message_follows_the_prompt_language(self):
-        self.assertIn("토큰", playbook_context.user_message(120000, "계속해"))
-        self.assertIn("/handoff", playbook_context.user_message(120000, "go on"))
+        self.assertIn("토큰", workbench_context.user_message(120000, "계속해"))
+        self.assertIn("/handoff", workbench_context.user_message(120000, "go on"))
 
     def test_session_rules_stay_silent_when_the_installer_added_them(self):
         folder = temp_dir(self)
-        env = {"CLAUDE_CONFIG_DIR": str(folder), "PLAYBOOK_COACH": "0"}
-        text = run_hook("playbook_session.py", {}, env)
+        env = {"CLAUDE_CONFIG_DIR": str(folder), "WORKBENCH_COACH": "0"}
+        text = run_hook("workbench_session.py", {}, env)
         self.assertIn("L3", text)
         self.assertNotIn("Coach mode", text)
-        self.assertIn("Coach mode", run_hook("playbook_session.py", {}, dict(env, PLAYBOOK_COACH="1")))
-        (folder / "CLAUDE.md").write_text("<!-- playbook:begin -->\n")
-        self.assertEqual(run_hook("playbook_session.py", {}, env), "")
+        self.assertIn("Coach mode", run_hook("workbench_session.py", {}, dict(env, WORKBENCH_COACH="1")))
+        (folder / "CLAUDE.md").write_text("<!-- workbench:begin -->\n")
+        self.assertEqual(run_hook("workbench_session.py", {}, env), "")
 
 
 class Scan(unittest.TestCase):

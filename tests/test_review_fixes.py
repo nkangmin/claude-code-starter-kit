@@ -11,10 +11,10 @@ from unittest import mock
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_compact as compact  # noqa: E402
-import playbook_edit_guard as edit_guard  # noqa: E402
-import playbook_session as session  # noqa: E402
-from playbook_guard import check  # noqa: E402
+import workbench_compact as compact  # noqa: E402
+import workbench_edit_guard as edit_guard  # noqa: E402
+import workbench_session as session  # noqa: E402
+from workbench_guard import check  # noqa: E402
 
 
 def temp(case):
@@ -43,13 +43,13 @@ class Review(unittest.TestCase):
         project = temp(self)
         (project / ".claude").mkdir()
         (project / ".claude" / "edit-scope.json").write_text(json.dumps({"deny": deny}), encoding="utf-8")
-        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project), "PLAYBOOK_OWNED_FILES": "",
-                                          "PLAYBOOK_READONLY": ""}):
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project), "WORKBENCH_OWNED_FILES": "",
+                                          "WORKBENCH_READONLY": ""}):
             return edit_guard.check({"cwd": str(project), "tool_input": {"file_path": path}})
 
     def test_deny_is_broad(self):
         for deny, path in ((["secrets"], "SECRETS/a"), (["secrets/*"], "secrets/sub/k.pem"),
-                           (["*.pem"], "keys/a.pem"), (["src"], ".claude/hooks/playbook_edit_guard.py"),
+                           (["*.pem"], "keys/a.pem"), (["src"], ".claude/hooks/workbench_edit_guard.py"),
                            (["src"], ".claude.json")):
             self.assertIsNotNone(self.scoped(deny, path), (deny, path))
         for deny, path in ((["secrets/*"], "secrets.md"), (["*.pem"], "keys/a.pem.md"),
@@ -68,7 +68,7 @@ class Review(unittest.TestCase):
             self.assertNotIn("printing a secret variable", str(check(command)), command)
 
     def test_all_hooks_disabled_deletes_no_state(self):
-        with mock.patch.dict(os.environ, {"PLAYBOOK_DISABLED_HOOKS": "all"}), \
+        with mock.patch.dict(os.environ, {"WORKBENCH_DISABLED_HOOKS": "all"}), \
                 mock.patch.object(session, "gc") as gc:
             session.forget_reads({})
         gc.assert_not_called()

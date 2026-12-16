@@ -93,7 +93,7 @@ class Engine(unittest.TestCase):
     def test_protected_and_outside_paths_are_rejected(self):
         self.skill("handoff")
         self.skill("kit")
-        (self.root / "playbook-manifest.json").write_text(json.dumps({"files": {"skills/kit/SKILL.md": "x"}}),
+        (self.root / "workbench-manifest.json").write_text(json.dumps({"files": {"skills/kit/SKILL.md": "x"}}),
                                                           encoding="utf-8")
         outside = {"name": "x", "from": str(self.root.parent / "x"), "to": str(self.root / "skills-off" / "x")}
         escape = {"name": "..", "from": str(self.root / "skills" / ".."), "to": str(self.root / "skills-off" / "..")}
@@ -344,7 +344,7 @@ class ModeHooks(unittest.TestCase):
     def hook(self, name, payload, mode):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "mode").write_text(mode + "\n", encoding="utf-8")
-            env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, PLAYBOOK_DISABLED_HOOKS="")
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, WORKBENCH_DISABLED_HOOKS="")
             done = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / name)], env=env, check=True,
                                   input=json.dumps(payload).encode("utf-8"), capture_output=True)
         return done.stdout.decode("utf-8")
@@ -354,10 +354,10 @@ class ModeHooks(unittest.TestCase):
             path = Path(tmp, "rows.json")
             path.write_text("[%s]" % ",".join(["1"] * 5999), encoding="utf-8")  # just under the 12 KB density check
             call = {"tool_name": "Read", "tool_input": {"file_path": str(path)}, "cwd": tmp}
-            self.assertEqual(self.hook("playbook_read_guard.py", call, "coding"), "")
-            self.assertIn("data_profile.py", self.hook("playbook_read_guard.py", call, "data"))
+            self.assertEqual(self.hook("workbench_read_guard.py", call, "coding"), "")
+            self.assertIn("data_profile.py", self.hook("workbench_read_guard.py", call, "data"))
             call["tool_input"]["limit"] = 20
-            self.assertEqual(self.hook("playbook_read_guard.py", call, "data"), "")
+            self.assertEqual(self.hook("workbench_read_guard.py", call, "data"), "")
 
     def test_stop_gate_counts_document_edits_only_in_document_mode(self):
         entries = [{"type": "user", "message": {"role": "user", "content": "write it"}},
@@ -367,8 +367,8 @@ class ModeHooks(unittest.TestCase):
             log = Path(tmp, "t.jsonl")
             log.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
             call = {"transcript_path": str(log), "stop_hook_active": False}
-            self.assertEqual(self.hook("playbook_stop.py", call, "coding"), "")
-            self.assertIn("doc_lint.py", self.hook("playbook_stop.py", call, "document"))
+            self.assertEqual(self.hook("workbench_stop.py", call, "coding"), "")
+            self.assertIn("doc_lint.py", self.hook("workbench_stop.py", call, "document"))
 
 
 FAKE_CLAUDE = r'''
@@ -408,7 +408,7 @@ class Batch(unittest.TestCase):
         (self.fake / "claude.py").write_text(FAKE_CLAUDE, encoding="utf-8")
         self.plugins([])
         self.env = dict(os.environ, FAKE_HOME=str(self.fake),
-                        PLAYBOOK_CLAUDE_BIN=json.dumps([sys.executable, str(self.fake / "claude.py")]))
+                        WORKBENCH_CLAUDE_BIN=json.dumps([sys.executable, str(self.fake / "claude.py")]))
 
     def plugins(self, items):
         (self.fake / "plugins.json").write_text(json.dumps(items), encoding="utf-8")
@@ -568,7 +568,7 @@ class Batch(unittest.TestCase):
         self.assertIn(("skill", "ko-doc2"), self.ids(self.plan("document"), "auto_enable"))
         code, out = self.mb("plan-mode", "coding", "--save-plan", "--project-dir", str(self.project))
         self.assertEqual(code, 0)
-        self.assertEqual(Path(out["planFile"]), self.root / "playbook-state" / "mode-plan.json")
+        self.assertEqual(Path(out["planFile"]), self.root / "workbench-state" / "mode-plan.json")
         self.assertTrue(Path(out["planFile"]).is_file())
         custom = self.fake / "p.json"
         self.mb("plan-mode", "coding", "--out", str(custom), "--project-dir", str(self.project))
@@ -613,7 +613,7 @@ class Batch(unittest.TestCase):
 
     def test_plan_mode_without_claude_skips_plugins(self):
         self.seed()
-        env = dict(self.env, PLAYBOOK_CLAUDE_BIN=json.dumps([str(self.fake / "nope-not-here")]))
+        env = dict(self.env, WORKBENCH_CLAUDE_BIN=json.dumps([str(self.fake / "nope-not-here")]))
         code, plan = self.mb("plan-mode", "coding", "--project-dir", str(self.project), env=env)
         self.assertEqual(code, 0)
         self.assertTrue(plan["plugins"].startswith("skipped"))
@@ -774,7 +774,7 @@ class Batch(unittest.TestCase):
     def test_missing_claude_still_moves_local_items_and_fails_plugins(self):
         self.seed()
         plan = self.plan()
-        env = dict(self.env, PLAYBOOK_CLAUDE_BIN=json.dumps([str(self.fake / "missing-bin")]))
+        env = dict(self.env, WORKBENCH_CLAUDE_BIN=json.dumps([str(self.fake / "missing-bin")]))
         code, out = self.mb("apply-plan", data=plan, env=env)
         self.assertEqual(code, 1)
         self.assertTrue(any("claude" in f["reason"] for f in out["failed"]))

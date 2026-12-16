@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" pre-edit || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" pre-edit || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" pre-edit",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" pre-edit || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" pre-edit || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" pre-edit",
             "shell": "bash"
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" pre-bash || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" pre-bash || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" pre-bash",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" pre-bash || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" pre-bash || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" pre-bash",
             "shell": "bash"
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_read_guard.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_read_guard.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_read_guard.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_read_guard.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_read_guard.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_read_guard.py\"",
             "shell": "bash"
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_fast_check.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_fast_check.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_fast_check.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_fast_check.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_fast_check.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_fast_check.py\"",
             "shell": "bash"
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_nudge.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_nudge.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_nudge.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_nudge.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_nudge.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_nudge.py\"",
             "shell": "bash"
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" session-start || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" session-start || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" session-start",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" session-start || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" session-start || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" session-start",
             "shell": "bash"
           }
         ]
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" user-prompt || python \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" user-prompt || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/playbook_dispatch.py\" user-prompt",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" user-prompt || python \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" user-prompt || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/workbench_dispatch.py\" user-prompt",
             "shell": "bash"
           }
         ]

@@ -41,9 +41,9 @@ def session():
     rows += bash("once", "npm test", "FAILED " + JUNK)
     rows += [row("assistant", [{"type": "text", "text": JUNK}], "at"),
              row("user", "아니 다시 해줘 " + JUNK, "u2"),
-             hook("x", "ask", "Playbook guard: recursive delete. " + JUNK),
-             hook("y", "ask", "Playbook guard: %s. " % JUNK),
-             hook("z", "deny", "Playbook read guard: " + JUNK)]
+             hook("x", "ask", "Workbench guard: recursive delete. " + JUNK),
+             hook("y", "ask", "Workbench guard: %s. " % JUNK),
+             hook("z", "deny", "Workbench read guard: " + JUNK)]
     return rows
 
 

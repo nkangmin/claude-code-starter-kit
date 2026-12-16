@@ -6,7 +6,7 @@ Silent for normal prompts, slash commands and prompts the scope hook already ans
   Hugging Face model pick -> /hf-models, payment/login/migration/architecture -> chief-orchestrator first.
   A prompt that belongs to another work mode gets one note to offer a one-word switch, once per session
   and mode. It also resets the orchestrate guard's per-turn file count and turns a short "yes" after
-  a deny into approval. Turn off with PLAYBOOK_DISABLED_HOOKS=router.
+  a deny into approval. Turn off with WORKBENCH_DISABLED_HOOKS=router.
 """
 import json
 import os
@@ -167,7 +167,7 @@ def load(path):
 
 
 def save(path, state):
-    from playbook_state import write_json_atomic
+    from workbench_state import write_json_atomic
     write_json_atomic(path, state)
 
 
@@ -181,7 +181,7 @@ def arm(folder, key, data, keep_approved=False):
     state = {"arm_offset": size, "armed_at": time.time(), "turn_files": []}
     if keep_approved:
         state["approved"] = True
-    from playbook_state import locked
+    from workbench_state import locked
     path = os.path.join(folder, "orch-%s.json" % key)
     with locked(path):
         save(path, state)
@@ -191,7 +191,7 @@ def reset_turn(folder, key, prompt):
     """New turn: clear the file count; a short yes after a deny approves. True when this prompt approved."""
     prompt = prompt[:4000]
     path = os.path.join(folder, "orch-%s.json" % key)
-    from playbook_state import locked
+    from workbench_state import locked
     with locked(path):
         state = load(path)  # a missing file starts an empty state: the guard still needs last_user_prompt_at
         yes = bool(state.get("pending")) and is_yes(prompt) and not NO.search(prompt)
@@ -262,7 +262,7 @@ def switch_note(mode, lang):
     if not mb or mode not in MODES:
         return ""
     mb, py = q(mb), py_cmd()
-    plan = q(os.path.join(config_dir(), "playbook-state", "mode-plan.json"))
+    plan = q(os.path.join(config_dir(), "workbench-state", "mode-plan.json"))
     return ("Router: mode switch to %s. 1) Run `%s %s plan-mode %s --lang %s --save-plan`. 2) Run `%s %s render-cards "
             "--plan %s --lang %s`. 3) Show the cards and ask the user once before `%s %s apply-plan --plan %s`."
             % (mode, py, mb, mode, lang, py, mb, plan, lang, py, mb, plan))
@@ -309,7 +309,7 @@ def pending_note(folder, key, prompt):
     path = os.path.join(folder, "router-%s.json" % key)
     if not key or not os.path.isfile(path):
         return ""
-    from playbook_state import locked
+    from workbench_state import locked
     with locked(path):
         state = load(path)
         target = state.pop("pending_mode", None)
@@ -328,7 +328,7 @@ def mode_note(folder, key, prompt):
     if not target or not key:
         return None
     path = os.path.join(folder, "router-%s.json" % key)
-    from playbook_state import locked
+    from workbench_state import locked
     with locked(path):
         state = load(path)
         seen = state.get("nudged") if isinstance(state.get("nudged"), list) else []
@@ -353,9 +353,9 @@ def route(prompt, folder, key):
 
 
 def main():
-    off = {"router", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split())
+    off = {"router", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split())
     try:
-        from playbook_state import state_dir, state_key
+        from workbench_state import state_dir, state_key
         data = json.loads(sys.stdin.buffer.read())
         prompt = str(data["prompt"])[:4000]
         folder, key = state_dir(), state_key(data.get("session_id"))
@@ -375,8 +375,8 @@ def main():
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": direct}}))
             return 0
         try:
-            from playbook_scope import vague
-            if not {"scope", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()) and vague(text):  # the scope hook answers; only a large-work phrase also reaches the orchestrator
+            from workbench_scope import vague
+            if not {"scope", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()) and vague(text):  # the scope hook answers; only a large-work phrase also reaches the orchestrator
                 note = L3_NOTE if l3 else ""
                 if note:
                     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": note}}))

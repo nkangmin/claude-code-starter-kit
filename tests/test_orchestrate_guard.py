@@ -8,7 +8,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "playbook_orchestrate_guard.py"
+HOOK = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "workbench_orchestrate_guard.py"
 HOOKS = HOOK.parent
 
 
@@ -27,8 +27,8 @@ class Guard(unittest.TestCase):
                    "tool_input": {"file_path": str(self.root / path)}}
         if transcript:
             payload["transcript_path"] = str(transcript)
-        full = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
-        full.pop("PLAYBOOK_DISABLED_HOOKS", None)
+        full = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        full.pop("WORKBENCH_DISABLED_HOOKS", None)
         full.update(env)
         out = subprocess.run([sys.executable, str(HOOK)], input=raw if raw is not None else json.dumps(payload).encode(),
                              capture_output=True, env=full, timeout=30)
@@ -88,7 +88,7 @@ class Guard(unittest.TestCase):
         t.write_text('{"x": 1}\n', encoding="utf-8")
         data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
                 "tool_input": {"file_path": str(self.root / "auth/x.py")}}
-        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
         run = lambda: subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(),
                                      capture_output=True, env=env).stdout.strip()
         self.assertTrue(run())
@@ -109,7 +109,7 @@ class Guard(unittest.TestCase):
         t.write_text("x\n" * 10, encoding="utf-8")
         data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
                 "tool_input": {"file_path": str(self.root / "auth/x.py")}}
-        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
         main = self.base / "main.jsonl"
         main.write_text(self.call(), encoding="utf-8")
         self.state.mkdir()
@@ -127,7 +127,7 @@ class Guard(unittest.TestCase):
         parent = sub.parent.with_name(self.sid + ".jsonl")
         data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
                 "tool_input": {"file_path": str(self.root / "auth/x.py")}}
-        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
+        env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
         run = lambda: subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(),
                                      capture_output=True, env=env).stdout.strip()
         self.assertTrue(run())  # no parent transcript: denied
@@ -144,7 +144,7 @@ class Guard(unittest.TestCase):
         for path in ("src/author.py", "src/reorder_utils.py", "src/sessionless.py", "src/ordering.py"):
             self.assertIsNone(self.run_hook(path, sid="w-" + Path(path).stem), path)
         self.assertIsNotNone(self.run_hook("src/AuthService.ts", sid="camel"))
-        self.assertIsNotNone(self.run_hook("setup/hooks/playbook_guard.py", sid="pg"))
+        self.assertIsNotNone(self.run_hook("setup/hooks/workbench_guard.py", sid="pg"))
 
     def test_three_files_keep_denying(self):
         self.assertIsNone(self.run_hook("a.py"))
@@ -186,14 +186,14 @@ class Guard(unittest.TestCase):
         self.state_file().write_text(json.dumps(state))
         self.assertIn("PLAN.md was just written", self.run_hook("auth/login.py")["permissionDecisionReason"])
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         self.assertTrue(router.reset_turn(str(self.state), self.sid, "응"))  # only the user's yes approves
         self.assertIsNone(self.run_hook("auth/login.py"))
         self.assertTrue(json.loads(self.state_file().read_text())["approved"])
 
     def test_plan_written_after_a_new_user_prompt_is_held_until_next_prompt(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_router as router
+        import workbench_router as router
         self.assertIsNotNone(self.run_hook("auth.py"))
         router.reset_turn(str(self.state), self.sid, "계획부터 써줘")  # clears pending, as every prompt does
         self.assertIsInstance(json.loads(self.state_file().read_text())["last_user_prompt_at"], float)
@@ -262,7 +262,7 @@ class Guard(unittest.TestCase):
         sub = self.root / "pkg"
         sub.mkdir()
         payload = {"session_id": "g", "cwd": str(sub), "tool_input": {"file_path": str(sub / "auth.py")}}
-        env = dict(os.environ, PLAYBOOK_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(sub))
+        env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(sub))
         out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload).encode(), capture_output=True, env=env)
         self.assertEqual(out.stdout.strip(), b"")
 
@@ -308,7 +308,7 @@ class Guard(unittest.TestCase):
 
     def test_disabled(self):
         for off in ("orchestrate", "all", "scope orchestrate"):
-            self.assertIsNone(self.run_hook("auth/login.py", PLAYBOOK_DISABLED_HOOKS=off))
+            self.assertIsNone(self.run_hook("auth/login.py", WORKBENCH_DISABLED_HOOKS=off))
 
     def test_fail_open(self):
         for raw in (b"not json", b"[]", b"", b'{"tool_input": 5}'):
@@ -317,28 +317,28 @@ class Guard(unittest.TestCase):
         blocker = self.base / "blocker"
         blocker.write_text("file, not a folder", encoding="utf-8")
         # state cannot be saved: the computed deny still stands
-        self.assertEqual(self.run_hook("auth.py", PLAYBOOK_STATE_DIR=str(blocker / "sub"))["permissionDecision"], "deny")
+        self.assertEqual(self.run_hook("auth.py", WORKBENCH_STATE_DIR=str(blocker / "sub"))["permissionDecision"], "deny")
 
 
 def _hit(args):
     """Process worker: one edit of a distinct code file against a shared state dir."""
     base, name = args
     sys.path.insert(0, str(HOOKS))
-    os.environ.update(PLAYBOOK_STATE_DIR=base + "/state", CLAUDE_PROJECT_DIR=base + "/proj")
-    import playbook_orchestrate_guard as g
+    os.environ.update(WORKBENCH_STATE_DIR=base + "/state", CLAUDE_PROJECT_DIR=base + "/proj")
+    import workbench_orchestrate_guard as g
     g.check({"session_id": "par", "cwd": base + "/proj", "tool_input": {"file_path": base + "/proj/" + name}})
 
 
 class Audited(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, str(HOOKS))
-        import playbook_orchestrate_guard as g
+        import workbench_orchestrate_guard as g
         self.g = g
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         (self.base / "proj").mkdir()
-        patch = unittest.mock.patch.dict(os.environ, PLAYBOOK_STATE_DIR=str(self.base / "state"),
+        patch = unittest.mock.patch.dict(os.environ, WORKBENCH_STATE_DIR=str(self.base / "state"),
                                          CLAUDE_PROJECT_DIR=str(self.base / "proj"))
         patch.start()
         self.addCleanup(patch.stop)
@@ -359,13 +359,13 @@ class Audited(unittest.TestCase):
         self.assertEqual(len(self.files("par")), 8)
 
     def test_failed_save_still_denies(self):
-        import playbook_state
-        with unittest.mock.patch.object(playbook_state, "write_json_atomic", return_value=False):
+        import workbench_state
+        with unittest.mock.patch.object(workbench_state, "write_json_atomic", return_value=False):
             self.assertIn("high-risk", self.edit("src/payment/charge.py"))
 
     def test_weak_words_only_match_whole_names(self):
         for path in ("OrderSummary.tsx", "useSession.ts", "sortOrder.js", "LoginButton.tsx", "config/schema.json",
-                     "setup/hooks/playbook_session.py"):
+                     "setup/hooks/workbench_session.py"):
             self.assertIsNone(self.edit(path, session_id="w" + path), path)
         for path in ("src/auth/login.py", "payment/x.py", "orders/list.py", "session.py"):
             self.assertIsNotNone(self.edit(path, session_id="v" + path), path)

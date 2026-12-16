@@ -8,7 +8,7 @@ firmer by tier: delegate and trim, then /compact or a handoff, then stop and han
 The size comes from the last main-session reply's usage in the transcript.
 
 Above FIRST the note also gives N*, an estimated number of replies between resets
-(playbook_math.optimal_reset_turns, growth measured in this session). From ROT_FIRST
+(workbench_math.optimal_reset_turns, growth measured in this session). From ROT_FIRST
 up to FIRST, one early warning when much of the context is noise: noise is the text
 of failed tool results and of results over BIG_RESULT characters, signal is the text
 of the other tool results. Three or more failures in a row get different advice: a
@@ -18,8 +18,8 @@ import json
 import os
 import sys
 
-from playbook_math import context_health, cumulative_cost, optimal_reset_turns
-from playbook_state import state_dir, state_key
+from workbench_math import context_health, cumulative_cost, optimal_reset_turns
+from workbench_state import state_dir, state_key
 
 
 def _number(name, default):
@@ -29,11 +29,11 @@ def _number(name, default):
         return default
 
 
-FIRST = _number("PLAYBOOK_CONTEXT_FIRST", 100000)
-STEP = _number("PLAYBOOK_CONTEXT_STEP", 50000)
+FIRST = _number("WORKBENCH_CONTEXT_FIRST", 100000)
+STEP = _number("WORKBENCH_CONTEXT_STEP", 50000)
 # H, the cost of one handoff in context tokens reread: about 60k fresh-token units (write the note,
 # reload the base context, open files again) divided by the cache-read price of 0.1. An assumption.
-HANDOFF_COST = _number("PLAYBOOK_HANDOFF_COST", 600000)
+HANDOFF_COST = _number("WORKBENCH_HANDOFF_COST", 600000)
 ROT_FIRST = 40000
 BIG_RESULT = 8000  # characters; a tool result longer than this counts as noise
 
@@ -237,7 +237,7 @@ def user_message(size, prompt):
 
 
 def main():
-    if {"context", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"context", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())

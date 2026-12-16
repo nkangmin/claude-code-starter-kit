@@ -8,7 +8,7 @@ from unittest import mock
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_fast_check as fast  # noqa: E402
+import workbench_fast_check as fast  # noqa: E402
 
 CSPROJ = """<Project Sdk="Microsoft.NET.Sdk">
   <!-- 한국어 주석 -->

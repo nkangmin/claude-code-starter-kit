@@ -10,7 +10,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "templates" / "high-risk"), str(ROOT / "setup" / "hooks")]
-import playbook_guard  # noqa: E402
+import workbench_guard  # noqa: E402
 from limits import Gate, LimitError, Limits, amount  # noqa: E402
 
 
@@ -160,25 +160,25 @@ class GuardParsing(unittest.TestCase):
     def test_new_reasons_are_explained(self):
         for command in ("psql -c 'drop table t'", "prisma migrate reset", "alembic downgrade -1", "terraform destroy",
                         "kubectl delete pod x", "docker system prune -a", "npm publish", "env"):
-            reason = playbook_guard.check(command)
-            self.assertIn(reason, playbook_guard.WHY, command)
+            reason = workbench_guard.check(command)
+            self.assertIn(reason, workbench_guard.WHY, command)
 
     def test_secret_variables_and_node_drain_are_explained(self):
         for command, reason in (("echo $API_TOKEN", "printing a secret variable"),
                                 ("kubectl drain n1", "draining a node")):
-            self.assertEqual(playbook_guard.check(command), reason)
-            text = playbook_guard.explain(reason)
-            self.assertIn(playbook_guard.WHY[reason][1], text)
-            self.assertIn(playbook_guard.WHY[reason][3], text)
+            self.assertEqual(workbench_guard.check(command), reason)
+            text = workbench_guard.explain(reason)
+            self.assertIn(workbench_guard.WHY[reason][1], text)
+            self.assertIn(workbench_guard.WHY[reason][3], text)
 
     def test_older_rules_answer_first(self):
-        self.assertEqual(playbook_guard.check("sudo terraform destroy"), "sudo")
-        self.assertEqual(playbook_guard.check("cat ~/.ssh/id_rsa"), "reading a secret file")
+        self.assertEqual(workbench_guard.check("sudo terraform destroy"), "sudo")
+        self.assertEqual(workbench_guard.check("cat ~/.ssh/id_rsa"), "reading a secret file")
 
     def test_odd_input_does_not_raise(self):
         for command in ("", "'", '"', "`", "$(", "<<EOF", "a |", "\\", "> ", "$(" * 2000, '"$(' * 2000,
                         "(" * 5000, "bash -c " * 50):
-            playbook_guard.check(command)
+            workbench_guard.check(command)
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ If no other command has the same name, `/start` is enough. It shows the project 
 `Esc` stops what is running. `/rewind` goes back to before a change. In a git repository, commit before a large task.
 
 ## Plain-language mode
-Running `/start` turns coach mode on: after each change Claude says in plain words what changed, how to check it and what to do next (uses a few more tokens). It stays on in new sessions until `/start off` (`/workbench:start off` with the plugin). The environment variable `PLAYBOOK_COACH=1` or `0` overrides the saved setting.
+Running `/start` turns coach mode on: after each change Claude says in plain words what changed, how to check it and what to do next (uses a few more tokens). It stays on in new sessions until `/start off` (`/workbench:start off` with the plugin). The environment variable `WORKBENCH_COACH=1` or `0` overrides the saved setting.
 
 ## Say it in plain words
 With the plugin you do not need to know command names: a prompt such as "I want to build an app" or "this test fails" gets a one-line pointer to `/idea` or `/fix` (also `/check`, `/hf-models`, and the chief orchestrator for payment, login or migration work). Slash commands and normal prompts get nothing. Before a risky edit (auth, payment, migration, deploy) or a third code file in one turn, Claude is stopped and asked to plan first; the guard keeps blocking until a plan, your approval or an orchestrator run exists (a `PLAN.md` written right after the stop is held until you reply) ([22](22-orchestrator.md)). Installs and enabled plugins take effect in a new session; sign-ins (OAuth) and claude.ai web toggles are always yours to do.

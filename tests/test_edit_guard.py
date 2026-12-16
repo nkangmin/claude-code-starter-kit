@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "playbook_edit_guard.py"
-OWN = ("PLAYBOOK_READONLY", "PLAYBOOK_OWNED_FILES", "PLAYBOOK_DISABLED_HOOKS", "CLAUDE_PROJECT_DIR")
+HOOK = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "workbench_edit_guard.py"
+OWN = ("WORKBENCH_READONLY", "WORKBENCH_OWNED_FILES", "WORKBENCH_DISABLED_HOOKS", "CLAUDE_PROJECT_DIR")
 
 
 class EditGuard(unittest.TestCase):
@@ -38,7 +38,7 @@ class EditGuard(unittest.TestCase):
         for name in ("settings.json", "settings.local.json", "SETTINGS.json"):
             path = self.root / ".claude" / name
             self.assertIsNone(self.run_hook(path))
-            self.assertIsNotNone(self.run_hook(path, PLAYBOOK_OWNED_FILES="**"), name)
+            self.assertIsNotNone(self.run_hook(path, WORKBENCH_OWNED_FILES="**"), name)
 
     def scope(self, content):
         path = self.root / ".claude" / "edit-scope.json"
@@ -50,31 +50,31 @@ class EditGuard(unittest.TestCase):
         for path in ("src/a.py", self.base / "outside" / "a.py", ".claude/edit-scope.json"):
             self.assertIsNone(self.run_hook(path), path)
         self.assertIsNone(self.run_hook("a", raw=b"junk"))
-        self.assertIsNone(self.run_hook("a", PLAYBOOK_READONLY="0", PLAYBOOK_OWNED_FILES=" , "))
+        self.assertIsNone(self.run_hook("a", WORKBENCH_READONLY="0", WORKBENCH_OWNED_FILES=" , "))
 
     def test_readonly_and_disabled(self):
         for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-            reason = self.run_hook("a.py", tool=tool, PLAYBOOK_READONLY="1")
+            reason = self.run_hook("a.py", tool=tool, WORKBENCH_READONLY="1")
             self.assertIn("read-only", reason)
             self.assertIn("읽기 전용", reason)
-        self.assertIsNotNone(self.run_hook("a", raw=b"junk", PLAYBOOK_READONLY="1"))
+        self.assertIsNotNone(self.run_hook("a", raw=b"junk", WORKBENCH_READONLY="1"))
         for off in ("editguard", "all"):
-            self.assertIsNone(self.run_hook("a.py", PLAYBOOK_READONLY="1", PLAYBOOK_DISABLED_HOOKS=off))
+            self.assertIsNone(self.run_hook("a.py", WORKBENCH_READONLY="1", WORKBENCH_DISABLED_HOOKS=off))
 
     def test_owned_files(self):
         owned = os.pathsep.join(["src/*.py", "docs"]) + ",tests\\**\\*.py, ./app/[id]/page.tsx"
         for path in ("src/a.py", self.root / "src" / "a.py", "docs/x/y.md", "tests/t.py", "tests/a/b/t.py",
                      "app/[id]/page.tsx"):
-            self.assertIsNone(self.run_hook(path, PLAYBOOK_OWNED_FILES=owned), path)
+            self.assertIsNone(self.run_hook(path, WORKBENCH_OWNED_FILES=owned), path)
         for path in ("a.py", "src/sub/a.py", "src/a.pyc", "docsx/a.md", "src/../a.py", "../outside/a.py",
                      self.base / "outside" / "a.py"):
-            self.assertIsNotNone(self.run_hook(path, PLAYBOOK_OWNED_FILES=owned), path)
-        self.assertIsNotNone(self.run_hook("b.ipynb", tool="NotebookEdit", PLAYBOOK_OWNED_FILES=owned))
+            self.assertIsNotNone(self.run_hook(path, WORKBENCH_OWNED_FILES=owned), path)
+        self.assertIsNotNone(self.run_hook("b.ipynb", tool="NotebookEdit", WORKBENCH_OWNED_FILES=owned))
 
     def test_project_dir_wins_over_a_subfolder_cwd(self):
         sub = self.root / "src"
-        self.assertIsNone(self.run_hook(sub / "a.py", cwd=sub, PLAYBOOK_OWNED_FILES="src/a.py"))
-        self.assertIsNone(self.run_hook("a.py", cwd=sub, PLAYBOOK_OWNED_FILES="src/a.py"))
+        self.assertIsNone(self.run_hook(sub / "a.py", cwd=sub, WORKBENCH_OWNED_FILES="src/a.py"))
+        self.assertIsNone(self.run_hook("a.py", cwd=sub, WORKBENCH_OWNED_FILES="src/a.py"))
         self.scope({"deny": ["src"]})
         self.assertIsNotNone(self.run_hook("a.py", cwd=sub))
         self.assertIsNotNone(self.run_hook("a.py", cwd=sub, CLAUDE_PROJECT_DIR=""))  # scope found above
@@ -84,17 +84,17 @@ class EditGuard(unittest.TestCase):
         self.assertIsNone(self.run_hook("src/a.py"))
         for path in ("a.py", "src/sub/a.py", "src/b.key", "../outside/a.py"):
             self.assertIsNotNone(self.run_hook(path), path)
-        self.assertIsNotNone(self.run_hook("src/a.py", PLAYBOOK_OWNED_FILES="src/b.py"))
+        self.assertIsNotNone(self.run_hook("src/a.py", WORKBENCH_OWNED_FILES="src/b.py"))
         self.scope({"deny": ["secret.txt"]})
         self.assertIsNone(self.run_hook("a.py"))
         self.assertIsNotNone(self.run_hook("secret.txt"))
         self.assertIsNotNone(self.run_hook("../outside/a.py"))
         for path in (scope, ".claude/edit-scope.json", "src/../.claude/edit-scope.json"):
             self.assertIn("cannot be edited", self.run_hook(path), path)
-        self.assertIn("cannot be edited", self.run_hook(scope, PLAYBOOK_OWNED_FILES="**"))
+        self.assertIn("cannot be edited", self.run_hook(scope, WORKBENCH_OWNED_FILES="**"))
 
     def test_scope_file_cannot_be_created_under_an_environment_scope(self):
-        self.assertIsNotNone(self.run_hook(".claude/edit-scope.json", PLAYBOOK_OWNED_FILES="**"))
+        self.assertIsNotNone(self.run_hook(".claude/edit-scope.json", WORKBENCH_OWNED_FILES="**"))
 
     def test_malformed_scope_denies(self):
         for content in ("{", "[]", {"alow": []}, {"allow": "src"}, {"deny": [1]}, {"deny": ["/etc/x"]},
@@ -117,7 +117,7 @@ class EditGuard(unittest.TestCase):
             self.addCleanup(os.rmdir, str(link))
         else:
             os.symlink(str(self.base / "outside"), str(link))
-        self.assertIsNotNone(self.run_hook("src/link/new.py", PLAYBOOK_OWNED_FILES="src/**"))
+        self.assertIsNotNone(self.run_hook("src/link/new.py", WORKBENCH_OWNED_FILES="src/**"))
 
 
 if __name__ == "__main__":

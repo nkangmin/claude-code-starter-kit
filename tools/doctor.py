@@ -67,11 +67,11 @@ def hook_names(handler):
 
 
 def dispatch_event(handler):
-    """The event argument of a playbook_dispatch.py handler, else None."""
+    """The event argument of a workbench_dispatch.py handler, else None."""
     args = handler.get("args")
     words = " ".join(map(str, [handler.get("command", "")] + (args if isinstance(args, list) else []))).split()
     for i, word in enumerate(words):
-        if word.strip('"').endswith("playbook_dispatch.py") and i + 1 < len(words):
+        if word.strip('"').endswith("workbench_dispatch.py") and i + 1 < len(words):
             return words[i + 1].strip('"')
     return None
 
@@ -87,8 +87,8 @@ def needed(names):
         found.add(name)
         if source.is_file():
             text = source.read_text(encoding="utf-8")
-            queue += [m + ".py" for m in re.findall(r"^\s*(?:from|import) (playbook_\w+)", text, re.M)]
-            queue += [m + ".py" for m in re.findall(r'"(playbook_\w+)"', text)]  # the dispatcher imports by name
+            queue += [m + ".py" for m in re.findall(r"^\s*(?:from|import) (workbench_\w+)", text, re.M)]
+            queue += [m + ".py" for m in re.findall(r'"(workbench_\w+)"', text)]  # the dispatcher imports by name
     return found
 
 
@@ -110,7 +110,7 @@ def check_hooks(report, root, settings, layers):
     for handler in ours:
         twice = [n for n in hook_names(handler) if n in covered]
         if twice:
-            report.add("WARN", "%s is registered on its own and by playbook_dispatch.py, so it runs twice" % ", ".join(twice),
+            report.add("WARN", "%s is registered on its own and by workbench_dispatch.py, so it runs twice" % ", ".join(twice),
                        "run python install.py --apply to replace the old entries with the dispatcher")
     if any(layer.get("disableAllHooks") is True for layer in layers):
         report.add("FAIL", "disableAllHooks is true, so no safety hook runs", "remove disableAllHooks from settings")

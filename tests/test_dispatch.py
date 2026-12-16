@@ -1,4 +1,4 @@
-"""playbook_dispatch.py: one process per event, merged output, isolated hooks; install and doctor wiring."""
+"""workbench_dispatch.py: one process per event, merged output, isolated hooks; install and doctor wiring."""
 import contextlib
 import io
 import json
@@ -17,9 +17,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))
 import doctor  # noqa: E402
 import install  # noqa: E402
-import playbook_dispatch as dispatch  # noqa: E402
+import workbench_dispatch as dispatch  # noqa: E402
 
-DISPATCHER = ROOT / "setup" / "hooks" / "playbook_dispatch.py"
+DISPATCHER = ROOT / "setup" / "hooks" / "workbench_dispatch.py"
 
 
 def fake(name, main):
@@ -129,11 +129,11 @@ class Fakes(unittest.TestCase):
 
     def test_env_is_restored(self):
         def changes(*_):
-            os.environ["PLAYBOOK_TEST_LEAK"] = "1"
+            os.environ["WORKBENCH_TEST_LEAK"] = "1"
             return 0
         self.use("pre-edit", a=changes)
         self.call("pre-edit")
-        self.assertNotIn("PLAYBOOK_TEST_LEAK", os.environ)
+        self.assertNotIn("WORKBENCH_TEST_LEAK", os.environ)
 
     def test_session_start_runs_compact_only_after_a_compaction(self):
         def text(value):
@@ -153,9 +153,9 @@ class Fakes(unittest.TestCase):
 
 class RealHooks(unittest.TestCase):
     def run_event(self, event, data, disabled=None):
-        env = {k: v for k, v in os.environ.items() if k not in ("PLAYBOOK_DISABLED_HOOKS", "CLAUDE_PROJECT_DIR")}
+        env = {k: v for k, v in os.environ.items() if k not in ("WORKBENCH_DISABLED_HOOKS", "CLAUDE_PROJECT_DIR")}
         if disabled:
-            env["PLAYBOOK_DISABLED_HOOKS"] = disabled
+            env["WORKBENCH_DISABLED_HOOKS"] = disabled
         done = subprocess.run([sys.executable, str(DISPATCHER), event], input=json.dumps(data).encode(),
                               capture_output=True, env=env)
         self.assertEqual(done.returncode, 0)
@@ -181,19 +181,19 @@ class RealHooks(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         data = {"tool_name": "Edit", "cwd": folder.name, "tool_input": {"file_path": str(Path(folder.name) / "a.py")}}
-        env = dict(os.environ, PLAYBOOK_READONLY="1", CLAUDE_PROJECT_DIR=folder.name)
-        env.pop("PLAYBOOK_DISABLED_HOOKS", None)
+        env = dict(os.environ, WORKBENCH_READONLY="1", CLAUDE_PROJECT_DIR=folder.name)
+        env.pop("WORKBENCH_DISABLED_HOOKS", None)
         done = subprocess.run([sys.executable, str(DISPATCHER), "pre-edit"], input=json.dumps(data).encode(),
                               capture_output=True, env=env)
         self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
-        env["PLAYBOOK_DISABLED_HOOKS"] = "editguard"
+        env["WORKBENCH_DISABLED_HOOKS"] = "editguard"
         done = subprocess.run([sys.executable, str(DISPATCHER), "pre-edit"], input=json.dumps(data).encode(),
                               capture_output=True, env=env)
         self.assertNotIn(b"edit guard", done.stdout)
 
     def test_session_start_prints_rules_for_startup_only_once(self):
         done = subprocess.run([sys.executable, str(DISPATCHER), "session-start"], input=b'{"source":"startup"}',
-                              capture_output=True, env=dict(os.environ, PLAYBOOK_FORCE_RULES="1"))
+                              capture_output=True, env=dict(os.environ, WORKBENCH_FORCE_RULES="1"))
         self.assertEqual(done.returncode, 0)
         self.assertTrue(done.stdout)
         self.assertEqual(done.stderr, b"")
@@ -230,11 +230,11 @@ class Wiring(unittest.TestCase):
             win = install.commands(self.dir)
         with mock.patch.object(install, "WINDOWS", False):
             posix = install.commands(self.dir)
-        args = [h["args"][1] for _, _, h in win if h["args"][0].endswith("playbook_dispatch.py")]
+        args = [h["args"][1] for _, _, h in win if h["args"][0].endswith("workbench_dispatch.py")]
         self.assertEqual(sorted(args), ["pre-bash", "pre-edit", "session-start", "user-prompt"])
-        lines = [h["command"] for _, _, h in posix if "playbook_dispatch.py" in h["command"]]
+        lines = [h["command"] for _, _, h in posix if "workbench_dispatch.py" in h["command"]]
         self.assertEqual(sorted(c.rsplit(" ", 1)[1] for c in lines), sorted(args))
-        self.assertTrue(all(c.startswith('python3 "') and c.split('"')[1].endswith("/hooks/playbook_dispatch.py")
+        self.assertTrue(all(c.startswith('python3 "') and c.split('"')[1].endswith("/hooks/workbench_dispatch.py")
                             for c in lines))
         for commands in (win, posix):  # nothing else registers a hook the dispatcher already runs
             text = json.dumps(commands)
@@ -245,7 +245,7 @@ class Wiring(unittest.TestCase):
 
     def test_dispatcher_and_its_hooks_are_installed(self):
         run(self.dir, "--apply")
-        for name in ["playbook_dispatch.py"] + sum(install.DISPATCH.values(), []):
+        for name in ["workbench_dispatch.py"] + sum(install.DISPATCH.values(), []):
             self.assertTrue((self.dir / "hooks" / name).is_file(), name)
         self.assertEqual(run(self.dir, "--check"), 0)
 
@@ -254,7 +254,7 @@ class Wiring(unittest.TestCase):
         with mock.patch.object(install, "WINDOWS", windows):
             run(self.dir, "--apply")
             settings, record = self.settings(), json.loads((self.dir / install.MANIFEST).read_text(encoding="utf-8"))
-            dispatcher = [h for h in handlers(settings) if "playbook_dispatch.py" in json.dumps(h)]
+            dispatcher = [h for h in handlers(settings) if "workbench_dispatch.py" in json.dumps(h)]
             for event in list(settings["hooks"]):
                 for group in settings["hooks"][event]:
                     group["hooks"] = [h for h in group["hooks"] if h not in dispatcher]
@@ -276,7 +276,7 @@ class Wiring(unittest.TestCase):
                     run(self.dir, "--apply")
                     after = handlers(self.settings())
                     self.assertFalse([h for h in after if h in old])
-                    self.assertEqual(sum("playbook_dispatch.py" in json.dumps(h) for h in after), 4)
+                    self.assertEqual(sum("workbench_dispatch.py" in json.dumps(h) for h in after), 4)
                     for groups in self.settings()["hooks"].values():
                         self.assertTrue(all(g["hooks"] for g in groups))
                     again = self.settings()
@@ -303,9 +303,9 @@ class Wiring(unittest.TestCase):
         self.assertEqual(messages("FAIL"), "")
         settings = self.settings()
         settings["hooks"].setdefault("UserPromptSubmit", []).append(
-            {"hooks": [install.handler_for(self.dir, "playbook_scope.py")]})
+            {"hooks": [install.handler_for(self.dir, "workbench_scope.py")]})
         (self.dir / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
-        self.assertIn("playbook_scope.py is registered on its own and by playbook_dispatch.py", messages("WARN"))
+        self.assertIn("workbench_scope.py is registered on its own and by workbench_dispatch.py", messages("WARN"))
 
     def test_legacy_only_install_does_not_warn_about_duplicates(self):
         self.legacy_install(install.WINDOWS)
@@ -317,7 +317,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("runs twice", out.getvalue())
 
     def test_doctor_traces_dispatcher_imports(self):
-        used = doctor.needed(["playbook_dispatch.py"])
+        used = doctor.needed(["workbench_dispatch.py"])
         for name in sum(install.DISPATCH.values(), []):
             self.assertIn(name, used)
 

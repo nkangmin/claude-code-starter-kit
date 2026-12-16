@@ -13,8 +13,8 @@ HOOKS = ROOT / "setup" / "hooks"
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(ROOT / "tools"))
 import diagnose  # noqa: E402
-import playbook_context as context  # noqa: E402
-import playbook_nudge as nudge  # noqa: E402
+import workbench_context as context  # noqa: E402
+import workbench_nudge as nudge  # noqa: E402
 
 
 def reply(n, size, *blocks):
@@ -40,7 +40,7 @@ def temp(case):
 def run(name, payload, folder, **env):
     return subprocess.run([sys.executable, str(HOOKS / name)], input=json.dumps(payload).encode(),
                           capture_output=True, check=True,
-                          env=dict(os.environ, PLAYBOOK_STATE_DIR=str(folder), **env)).stdout.decode()
+                          env=dict(os.environ, WORKBENCH_STATE_DIR=str(folder), **env)).stdout.decode()
 
 
 class Stats(unittest.TestCase):
@@ -72,10 +72,10 @@ class Rot(unittest.TestCase):
             rows = [reply(1, size, use(1)), result(1, "e" * 60000, True)]
             log.write_text("".join(json.dumps(r) + "\n" for r in rows))
             payload = {"transcript_path": str(log), "session_id": "rot", "prompt": "계속"}
-            return run("playbook_context.py", payload, folder, **env)
+            return run("workbench_context.py", payload, folder, **env)
 
         self.assertEqual(ask(30000), "")
-        self.assertEqual(ask(50000, PLAYBOOK_DISABLED_HOOKS="context"), "")
+        self.assertEqual(ask(50000, WORKBENCH_DISABLED_HOOKS="context"), "")
         first = json.loads(ask(50000))
         self.assertIn("noisy", first["hookSpecificOutput"]["additionalContext"])
         self.assertLess(len(first["hookSpecificOutput"]["additionalContext"]), 450)
@@ -121,7 +121,7 @@ class Stuck(unittest.TestCase):
             rows += [reply(i, 1000, use(i, command="run %d" % i)), result(i, error, True)]
         log = folder / "t.jsonl"
         log.write_text("".join(json.dumps(r) + "\n" for r in rows))
-        out = run("playbook_nudge.py", {"tool_name": "Bash", "tool_use_id": "now", "transcript_path": str(log),
+        out = run("workbench_nudge.py", {"tool_name": "Bash", "tool_use_id": "now", "transcript_path": str(log),
                                         "error": current, "tool_input": {"command": "new"}}, folder)
         return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
 
@@ -166,7 +166,7 @@ class CompactEncoding(unittest.TestCase):
     def test_korean_notes_come_back_as_utf8_whatever_the_code_page(self):
         import os, subprocess, sys, tempfile
         from pathlib import Path
-        hook = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "playbook_compact.py"
+        hook = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "workbench_compact.py"
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "SESSION_NOTES.md").write_text("푸시\n", encoding="utf-8")
             cfgdir = tempfile.TemporaryDirectory()
@@ -174,7 +174,7 @@ class CompactEncoding(unittest.TestCase):
             cfg = Path(cfgdir.name)
             (cfg / ".claude.json").write_text(json.dumps({"projects": {Path(folder).resolve().as_posix(): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
             out = subprocess.run([sys.executable, str(hook)], input=("{\"cwd\": \"%s\"}" % Path(folder).as_posix()).encode("utf-8"),
-                                 env=dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp949", PLAYBOOK_DISABLED_HOOKS="", CLAUDE_CONFIG_DIR=str(cfg)),
+                                 env=dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp949", WORKBENCH_DISABLED_HOOKS="", CLAUDE_CONFIG_DIR=str(cfg)),
                                  capture_output=True, check=True).stdout
         self.assertIn("푸시", out.decode("utf-8"))
 
@@ -188,26 +188,26 @@ class ReviewFindings(unittest.TestCase):
 
     def test_compact_boundary_forgets_the_old_size(self):
         import json
-        import playbook_context as context
+        import workbench_context as context
         lines = [json.dumps({"message": {"usage": {"input_tokens": 190000}}}),
                  json.dumps({"type": "system", "subtype": "compact_boundary"})]
         self.assertEqual(context.context_tokens(lines), 0)
 
     def test_a_shrinking_reply_pulls_the_growth_rate_down(self):
         import json
-        import playbook_context as context
+        import workbench_context as context
         lines = [json.dumps({"type": "assistant", "message": {"id": str(i), "usage": {"input_tokens": size}}})
                  for i, size in enumerate((100000, 105000, 90000, 95000))]
         stats = context.session_stats([json.loads(line) for line in lines])
         self.assertLess(context.growth_rate(stats), 5000)
 
     def test_checks_behind_wrappers_count(self):
-        import playbook_stop as stop
+        import workbench_stop as stop
         for command in ("timeout 60s pytest", "uvx ruff check .", "flutter test", "mix test"):
             self.assertTrue(stop.verifies(command), command)
 
     def test_a_syntax_report_names_the_python_that_checked(self):
-        import playbook_fast_check as fast
+        import workbench_fast_check as fast
         self.assertIn("checked with Python", fast.python_error(b"def (:\n"))
 
 

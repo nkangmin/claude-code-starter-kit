@@ -2,10 +2,10 @@
 """PreToolUse(Edit|Write|MultiEdit|NotebookEdit) hook: keep file edits inside a declared scope.
 
 Silent unless a scope is active:
-  PLAYBOOK_READONLY=1        every edit is denied
-  PLAYBOOK_OWNED_FILES       relative paths or globs, separated by commas or os.pathsep
+  WORKBENCH_READONLY=1        every edit is denied
+  WORKBENCH_OWNED_FILES       relative paths or globs, separated by commas or os.pathsep
   .claude/edit-scope.json    {"allow": [...], "deny": [...]} in the project folder; deny wins
-With both PLAYBOOK_OWNED_FILES and an "allow" list, a path must match both. "*" and "?" stay inside
+With both WORKBENCH_OWNED_FILES and an "allow" list, a path must match both. "*" and "?" stay inside
 one folder, "**" crosses folders, and a folder name covers everything in it.
 
 The project folder is CLAUDE_PROJECT_DIR (the payload cwd may be a subfolder). Without it, it is the
@@ -14,7 +14,7 @@ Paths are resolved with realpath first, so "..", symlinks and junctions that lea
 denied while a scope is active, and so are edits to any scope or Claude settings file.
 
 This covers the edit tools only: shell commands (Bash, PowerShell) can still write any file.
-Turn off with PLAYBOOK_DISABLED_HOOKS=editguard.
+Turn off with WORKBENCH_DISABLED_HOOKS=editguard.
 """
 import json
 import os
@@ -107,8 +107,8 @@ def project_root(cwd):
 
 def check(data):
     """(English, Korean) reason to deny this edit, or None."""
-    readonly = os.environ.get("PLAYBOOK_READONLY") == "1"
-    owned = [e for e in re.split("[,%s]" % re.escape(os.pathsep), os.environ.get("PLAYBOOK_OWNED_FILES", ""))
+    readonly = os.environ.get("WORKBENCH_READONLY") == "1"
+    owned = [e for e in re.split("[,%s]" % re.escape(os.pathsep), os.environ.get("WORKBENCH_OWNED_FILES", ""))
              if e.strip()]
     cwd = data.get("cwd") or os.getcwd()
     root = os.environ.get("CLAUDE_PROJECT_DIR") or project_root(cwd)
@@ -117,15 +117,15 @@ def check(data):
     if not (readonly or owned or has_file):
         return None
     if readonly:
-        return ("read-only mode (PLAYBOOK_READONLY=1), so no file may be edited",
-                "읽기 전용 모드(PLAYBOOK_READONLY=1)라서 어떤 파일도 수정할 수 없습니다")
+        return ("read-only mode (WORKBENCH_READONLY=1), so no file may be edited",
+                "읽기 전용 모드(WORKBENCH_READONLY=1)라서 어떤 파일도 수정할 수 없습니다")
     try:
         allow, deny = scope_file_lists(scope) if has_file else (None, [])
         owned = patterns(owned) if owned else None
     except BadScope as error:
-        return ("the edit scope is malformed (%s or PLAYBOOK_OWNED_FILES): %s. All edits are denied until "
+        return ("the edit scope is malformed (%s or WORKBENCH_OWNED_FILES): %s. All edits are denied until "
                 "the user fixes it" % (SCOPE_FILE, error),
-                "수정 범위 설정(%s 또는 PLAYBOOK_OWNED_FILES)이 잘못되었습니다. 사용자가 고칠 때까지 모든 수정이 "
+                "수정 범위 설정(%s 또는 WORKBENCH_OWNED_FILES)이 잘못되었습니다. 사용자가 고칠 때까지 모든 수정이 "
                 "거부됩니다" % SCOPE_FILE)
 
     tool_input = data.get("tool_input") or {}
@@ -165,7 +165,7 @@ def check(data):
     if matches(rel, deny, True, broad=True):
         return ("%s is in the \"deny\" list of %s" % (shown, SCOPE_FILE),
                 "%s 는 %s 의 \"deny\" 목록에 있습니다" % (shown, SCOPE_FILE))
-    for entries, source in ((owned, "PLAYBOOK_OWNED_FILES"), (allow, SCOPE_FILE)):
+    for entries, source in ((owned, "WORKBENCH_OWNED_FILES"), (allow, SCOPE_FILE)):
         if entries is not None and not matches(rel, entries, fold):
             return ("%s is not among the files allowed by %s" % (shown, source),
                     "%s 는 %s 가 허용한 파일이 아닙니다" % (shown, source))
@@ -173,7 +173,7 @@ def check(data):
 
 
 def main():
-    if {"editguard", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"editguard", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())
@@ -187,7 +187,7 @@ def main():
     if why:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": "Playbook edit guard: %s. Do not work around it with a shell command; "
+            "permissionDecisionReason": "Workbench edit guard: %s. Do not work around it with a shell command; "
                                         "tell the user if the scope is wrong.\n%s. 셸 명령으로 우회하지 말고, "
                                         "범위가 잘못되었으면 사용자에게 알리세요." % why}}))
     return 0

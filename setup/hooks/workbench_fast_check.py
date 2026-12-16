@@ -4,7 +4,7 @@
 Python is parsed, JSON, TOML (Python 3.11+) and XML (.xml .csproj .props .targets .svg) are loaded,
 Markdown is checked for an unclosed code fence. Read-only, silent when the file passes, and it never
 repeats the file's text. Files over 1 MB, JSON-with-comments files and XML with a DOCTYPE or ENTITY
-declaration are skipped. Turn off with PLAYBOOK_DISABLED_HOOKS=fastcheck.
+declaration are skipped. Turn off with WORKBENCH_DISABLED_HOOKS=fastcheck.
 """
 import ast
 import json
@@ -142,7 +142,7 @@ def check(path):
 
 
 def main():
-    if {"fastcheck", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"fastcheck", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())
@@ -152,7 +152,7 @@ def main():
             name = " ".join(os.path.basename(path).split())
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
-                "additionalContext": "Playbook fast check: %s: %s\nFix it before going on." % (name, problem)}}))
+                "additionalContext": "Workbench fast check: %s: %s\nFix it before going on." % (name, problem)}}))
     except Exception:
         return 0
     return 0

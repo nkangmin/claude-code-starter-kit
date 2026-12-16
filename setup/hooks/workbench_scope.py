@@ -3,7 +3,7 @@
 
 "Fix everything" or "refactor it" can turn into edits across dozens of files. When a short
 prompt asks for that and names no file, Claude is told to state the goal, the files and the
-risk and wait for a yes. Turn off with PLAYBOOK_DISABLED_HOOKS=scope.
+risk and wait for a yes. Turn off with WORKBENCH_DISABLED_HOOKS=scope.
 """
 import json
 import os
@@ -65,7 +65,7 @@ NAMED = re.compile(
 ASKING = re.compile(
     r"(?i)^(?:how|what|should|is|are|does|do|did|which|when|where|would|have|has|explain|tell me|don'?t|never)\b"
     r"|\bhow (?:to|do|can|would|should)\b|\bexplain\b|방법|어떻게|설명")
-NOTE = ("Playbook: this request is broad. Before editing any file, reply in the user's language with only: "
+NOTE = ("Workbench: this request is broad. Before editing any file, reply in the user's language with only: "
         "(1) the goal as you understand it, one line; (2) the files or folders (scope) you would change; "
         "(3) risk: low, medium or high, why, and how to undo (Esc stops, /rewind goes back, or git); "
         "(4) ask whether to proceed. Then wait.")
@@ -78,7 +78,7 @@ def vague(prompt):
 
 
 def main():
-    if {"scope", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"scope", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         hit = vague(str(json.loads(sys.stdin.buffer.read())["prompt"]))

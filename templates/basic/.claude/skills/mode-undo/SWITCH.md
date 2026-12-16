@@ -10,7 +10,7 @@ start OAuth; those go to `manual_only`. `MB` only touches user-scope plugins (`-
 
 1. `MB plan-mode MODE --lang L --save-plan` scans local skills, agents and plugins (no web, no installs) and sorts them
    into `auto_enable`, `auto_disable`, `keep`, `manual_only`, and writes the plan to `planFile` (default
-   `<claude dir>/playbook-state/mode-plan.json`; or pass `--out PATH`). Never write plan.json into the project. Adjust a wrong entry in the file if the descriptions
+   `<claude dir>/workbench-state/mode-plan.json`; or pass `--out PATH`). Never write plan.json into the project. Adjust a wrong entry in the file if the descriptions
    clearly say so; leave protected items alone.
    Only with `--refresh`: a `MB cache-get MODE` hit (under 7 days) replaces research; otherwise (never on a dry run)
    research with web-reader subagents and pass official items (only @claude-plugins-official, @anthropic-agent-skills, @claude-code-plugins are installed; others become manual steps) as

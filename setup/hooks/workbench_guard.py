@@ -161,7 +161,7 @@ WHY = {
 def explain(reason):
     en, ko, ask, ask_ko = WHY.get(reason, ("This can be hard to undo.", "되돌리기 어려울 수 있습니다.",
                                            "Explain this command first.", "이 명령을 먼저 설명해 줘"))
-    return ('Playbook guard: %s. %s (%s) If unsure, choose No and ask Claude: "%s" '
+    return ('Workbench guard: %s. %s (%s) If unsure, choose No and ask Claude: "%s" '
             '(잘 모르면 No를 누르고 "%s"라고 물어보세요.)' % (reason, en, ko, ask, ask_ko))
 
 
@@ -928,7 +928,7 @@ def check(command):
 
 
 def main():
-    if {"guard", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"guard", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         command = json.loads(sys.stdin.buffer.read())["tool_input"]["command"]

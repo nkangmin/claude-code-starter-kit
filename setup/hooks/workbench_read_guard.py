@@ -26,9 +26,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from playbook_math import SAMPLE, info_density, shannon_entropy  # noqa: E402
-from playbook_session import active_mode  # noqa: E402
-from playbook_state import state_dir, state_key  # noqa: E402
+from workbench_math import SAMPLE, info_density, shannon_entropy  # noqa: E402
+from workbench_session import active_mode  # noqa: E402
+from workbench_state import state_dir, state_key  # noqa: E402
 
 LIMIT = 20000  # bytes; about 5,000 tokens
 NOISY_LIMIT = 8000
@@ -44,7 +44,7 @@ RENDERED = (b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"%PDF", b"BM")  # shown by Re
 SOURCE = {".py", ".js", ".ts", ".tsx", ".jsx", ".cs", ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".rb",
           ".php", ".sql", ".md"}  # .sql is data in data mode
 TRACKED = 200  # reads remembered per session
-REPEAT = ("Playbook read guard: already requested unchanged in this session; reuse that result. "
+REPEAT = ("Workbench read guard: already requested unchanged in this session; reuse that result. "
           "If it failed or is no longer in context, repeat the same Read and it will pass.")
 NOISY = re.compile(r"(?:\.(?:log(?:\.\d+)?|jsonl|ndjson|csv|tsv|har|trace|lock|map)|\.(?:min|generated)\.\w+|\.g\.cs|\.designer\.cs|\.pb\.go"
                    r"|_pb2(?:_grpc)?\.py|package-lock\.json|pnpm-lock\.yaml|go\.sum)$", re.I)
@@ -123,17 +123,17 @@ def reason(tool_input, cwd=None):
     noisy = is_noisy(path, cwd) or data
     profile = "Data mode: profile it with data_profile.py (columns, counts, samples) instead of reading it"
     if size > DENSE_LIMIT and opaque(path, data_mode):
-        return ("Playbook read guard: %s is %d KB of opaque data (encoded, compressed or encrypted). Grep it for "
+        return ("Workbench read guard: %s is %d KB of opaque data (encoded, compressed or encrypted). Grep it for "
                 "the text you need, or Read a range with offset and limit. To read it whole on purpose, pass "
                 "limit." % (path, size // 1000))
     if size <= (NOISY_LIMIT if noisy else LIMIT):
         if size > DENSE_LIMIT and unbroken(path, data_mode):
-            return ("Playbook read guard: %s is %d KB of long unbroken strings (base64, hex or minified data). "
+            return ("Workbench read guard: %s is %d KB of long unbroken strings (base64, hex or minified data). "
                     "Grep it for the text you need, or Read a range with offset and limit. To read it whole on "
                     "purpose, pass limit." % (path, size // 1000))
         if size <= DENSE_LIMIT or not repetitive(path, data_mode):
             return None
-        return ("Playbook read guard: %s is %d KB of highly repetitive text. %s, or Read a range with offset "
+        return ("Workbench read guard: %s is %d KB of highly repetitive text. %s, or Read a range with offset "
                 "and limit. To read it whole on purpose, pass limit." % (
                     path, size // 1000,
                     profile if data and PROFILED.search(path) else "Grep it for the text you need first"))
@@ -151,7 +151,7 @@ def reason(tool_input, cwd=None):
             if size > HUGE else "To read it whole on purpose, pass limit.")
     if data and PROFILED.search(path):
         hint = profile
-    return "Playbook read guard: %s is %d KB (%s). %s, then Read with offset and limit. %s" % (
+    return "Workbench read guard: %s is %d KB (%s). %s, then Read with offset and limit. %s" % (
         path, size // 1000, count, hint, tail)
 
 
@@ -209,12 +209,12 @@ def broad_glob(tool_input, cwd=None):
     heavy = sorted(d for d in HEAVY if os.path.isdir(os.path.join(root, d)))
     if not heavy:
         return None
-    return ("Playbook read guard: this pattern also lists %s, and Glob shows only 100 paths. "
+    return ("Workbench read guard: this pattern also lists %s, and Glob shows only 100 paths. "
             "Use a narrower pattern or path, such as src/**/* or **/*.py." % ", ".join(heavy))
 
 
 def main():
-    if {"read", "all"} & set(os.environ.get("PLAYBOOK_DISABLED_HOOKS", "").replace(",", " ").split()):
+    if {"read", "all"} & set(os.environ.get("WORKBENCH_DISABLED_HOOKS", "").replace(",", " ").split()):
         return 0
     try:
         data = json.loads(sys.stdin.buffer.read())

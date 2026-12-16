@@ -71,10 +71,10 @@ Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run l
 | Edit guard (edit tools) | Silent unless you set a scope; then denies edits outside it ([13](docs/en/13-install.md)) |
 | Output trim (Bash) | Rewrites a plain test, build or lint command, or an unbounded `git log`, `git diff`, `git show`, `docker logs`, `docker compose logs` or `kubectl logs` (these only when no new prompt would appear), to shorten its output. Answers "allow" only when your own allow rules already allow the plain command, no deny or ask rule matches and no organization policy is detected |
 | Read guard (Read, Grep, Glob) | Refuses whole reads of large files (stricter for logs and data files) and match-all searches over dependency folders; refuses a duplicate read once, and a highly repetitive, random-looking or long-line (base64, minified) file until given a limit; caps Grep output |
-| Syntax check (after edits) | Checks the edited Python, JSON, Markdown, TOML (Python 3.11+) or XML (`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) file and reports the error; off with `PLAYBOOK_DISABLED_HOOKS=fastcheck` |
-| Orchestrate guard (before edits) | Keeps denying an edit to a high-risk path (auth, payment, migration, deploy and similar) or the 3rd code file in a turn until there is a `PLAN.md`, approval or orchestrator run (a `PLAN.md` written right after a deny is held until you reply); tests and `PLAN.md` are exempt; off with `PLAYBOOK_DISABLED_HOOKS=orchestrate` |
+| Syntax check (after edits) | Checks the edited Python, JSON, Markdown, TOML (Python 3.11+) or XML (`.xml`, `.csproj`, `.props`, `.targets`, `.svg`) file and reports the error; off with `WORKBENCH_DISABLED_HOOKS=fastcheck` |
+| Orchestrate guard (before edits) | Keeps denying an edit to a high-risk path (auth, payment, migration, deploy and similar) or the 3rd code file in a turn until there is a `PLAN.md`, approval or orchestrator run (a `PLAN.md` written right after a deny is held until you reply); tests and `PLAN.md` are exempt; off with `WORKBENCH_DISABLED_HOOKS=orchestrate` |
 | Router (on each prompt) | Points plain-language prompts at `/idea`, `/fix`, `/check`, `/hf-models` or `chief-orchestrator`, also routes mode switches, undo/reset, the catalog and handoff in plain words, and notes once per session and target mode a prompt that fits another work mode (a one-word "yes" then switches); silent for slash commands and normal prompts; off with `router` |
-| Dispatcher (`playbook_dispatch.py`) | Runs the hooks of one event in one Python process (pre-bash 2 to 1, pre-edit 2 to 1, user-prompt 3 to 1, session-start 2 to 1); each hook still works alone and `PLAYBOOK_DISABLED_HOOKS` is unchanged; `tools/doctor.py` warns if legacy and dispatcher entries both run |
+| Dispatcher (`workbench_dispatch.py`) | Runs the hooks of one event in one Python process (pre-bash 2 to 1, pre-edit 2 to 1, user-prompt 3 to 1, session-start 2 to 1); each hook still works alone and `WORKBENCH_DISABLED_HOOKS` is unchanged; `tools/doctor.py` warns if legacy and dispatcher entries both run |
 | Session, prompt, compaction and failure notes | Add short text to Claude's context: working rules, vague-request check, context size, progress file, repeated failures |
 
 - **High-risk commands the guard also asks about:** destructive SQL sent to a database client, `prisma migrate reset`, `alembic downgrade`, `terraform destroy`, `kubectl delete`, `docker system prune -a`, deploy commands (`vercel --prod`, `kubectl apply`, `helm upgrade` and similar), database resets, package publishing, secret-key file reads, environment dumps, printing a secret variable (`echo $API_TOKEN`), `kubectl drain`/`cordon` and recursive `gsutil rm`. It does not see SQL read from files or code run by an interpreter.
@@ -82,7 +82,7 @@ Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run l
 - **Writes:** small state files in `~/.claude` (deleted after 14 days), and full test output in a private log in the temp folder.
 - **Network:** only if you use `/hf-models` or the agents: public Hugging Face API searches with `curl`, and web pages through Claude Code's own tools and permissions.
 - **Known limits:** Bash writes bypass the edit hooks; a `PLAN.md` that Claude writes itself counts as a plan; the progress file after compaction is added only for trusted projects.
-- **Turn off:** set `PLAYBOOK_DISABLED_HOOKS` (for example `trim`), or uninstall the plugin.
+- **Turn off:** set `WORKBENCH_DISABLED_HOOKS` (for example `trim`), or uninstall the plugin.
 - **Not a security boundary:** the guard catches mistakes; a rewritten command can get past it. Keep permission rules and the sandbox on ([04](docs/en/04-permissions-sandbox.md)).
 
 **For one project:** copy [templates/basic](templates/basic) into the project root and fill in the `<...>` lines.
@@ -91,7 +91,7 @@ Hooks are Python 3 standard library scripts in [setup/hooks](setup/hooks), run l
 Preview (`python3 install.py --agents`, paths shortened):
 ```text
   - add permissions.deny: Read(**/.env)
-  - add PreToolUse hook (Bash): python3 "$HOME/.claude/hooks/playbook_guard.py"
+  - add PreToolUse hook (Bash): python3 "$HOME/.claude/hooks/workbench_guard.py"
   - copy agents/scout.md
   - copy skills/kit-init/SKILL.md
   - append rules to CLAUDE.md (en)
@@ -99,7 +99,7 @@ Dry run: nothing was written. Add --apply to install.
 ```
 The guard on a risky command, and on the same words inside a commit message:
 ```text
-git push origin +main                     -> ask: "Playbook guard: force push"
+git push origin +main                     -> ask: "Workbench guard: force push"
 git commit -m "never rm -rf or cat .env"  -> allowed (quoted text is data)
 ```
 

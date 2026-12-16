@@ -14,9 +14,9 @@ HOOKS = ROOT / "setup" / "hooks"
 sys.dont_write_bytecode = True
 for folder in (HOOKS, ROOT / "setup" / "skills" / "start"):
     sys.path.insert(0, str(folder))
-import playbook_read_guard as guard  # noqa: E402
-import playbook_scope  # noqa: E402
-import playbook_trim_tests as trim  # noqa: E402
+import workbench_read_guard as guard  # noqa: E402
+import workbench_scope  # noqa: E402
+import workbench_trim_tests as trim  # noqa: E402
 import scan  # noqa: E402
 
 
@@ -44,7 +44,7 @@ class Glob(Temp):
     def test_hook_denies_through_stdin(self):
         self.write("dist/a.js", "")
         data = {"tool_name": "Glob", "cwd": str(self.dir), "tool_input": {"pattern": "**/*"}}
-        out = subprocess.run([sys.executable, str(HOOKS / "playbook_read_guard.py")],
+        out = subprocess.run([sys.executable, str(HOOKS / "workbench_read_guard.py")],
                              input=json.dumps(data).encode(), capture_output=True, check=True).stdout
         self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
 
@@ -57,7 +57,7 @@ class Allow(Temp):
         data = {"permission_mode": mode, "cwd": str(self.dir / "project"), "tool_input": {"command": command}}
         env = dict(os.environ, CLAUDE_CODE_ENTRYPOINT=entry, CLAUDE_CONFIG_DIR=str(self.dir / "config"),
                    CLAUDE_PROJECT_DIR=str(self.dir / "project"))
-        out = subprocess.run([sys.executable, str(HOOKS / "playbook_trim_tests.py")],
+        out = subprocess.run([sys.executable, str(HOOKS / "workbench_trim_tests.py")],
                              input=json.dumps(data).encode(), env=env, capture_output=True, check=True).stdout
         return json.loads(out)["hookSpecificOutput"] if out else None
 
@@ -154,15 +154,15 @@ class Tracked(Temp):
 class Vague(unittest.TestCase):
     def test_bare_quality_requests(self):
         for prompt in ("improve performance", "please optimize the UI", "디자인 좀 바꿔줘"):
-            self.assertTrue(playbook_scope.vague(prompt), prompt)
+            self.assertTrue(workbench_scope.vague(prompt), prompt)
         for prompt in ("improve performance of the login query", "디자인 색을 파란색으로 바꿔", "how to improve performance"):
-            self.assertFalse(playbook_scope.vague(prompt), prompt)
+            self.assertFalse(workbench_scope.vague(prompt), prompt)
 
     def test_new_vague_requests(self):
         for prompt in ("이거 좀 손봐줘", "여기 고쳐 주세요", "이 부분 정리해줘", "여기에 로그인 기능 추가해줘",
                        "이 앱에 다크 모드 넣어줘", "결제 기능 추가해 주세요", "기능 좀 추가해줘", "fix this",
                        "add a new feature", "can you add a feature to the app", "add some logging here"):
-            self.assertTrue(playbook_scope.vague(prompt), prompt)
+            self.assertTrue(workbench_scope.vague(prompt), prompt)
 
     def test_specific_ones_stay_quiet(self):
         for prompt in ("app.py에 로그인 기능 추가해줘", "여기에 `retry()` 추가해줘", "README에 설치 방법 추가해줘",
@@ -170,7 +170,7 @@ class Vague(unittest.TestCase):
                        "이 함수 이름을 load_user로 바꿔줘", "이 기능 설명해줘", "fix this typo in the title",
                        "add a logout button", "add a retry to fetch_data here", "fix it",
                        "add error handling to parse_date"):
-            self.assertFalse(playbook_scope.vague(prompt), prompt)
+            self.assertFalse(workbench_scope.vague(prompt), prompt)
 
 
 if __name__ == "__main__":

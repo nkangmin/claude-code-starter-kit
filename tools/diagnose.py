@@ -4,7 +4,7 @@
   python3 tools/diagnose.py [--days N] [--json] [--root DIR]
 
 Combines token_report, output_replay, session_replay and guard_replay, and the
-measures of playbook_math (modelled ones are labelled estimates). Reads
+measures of workbench_math (modelled ones are labelled estimates). Reads
 ~/.claude/projects, writes nothing, calls no model. Only counts, characters, tool
 names and file base names are printed: never message, command or file text.
 "Recorded" numbers come from what the hooks left in the logs; "estimated" ones
@@ -23,11 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "setup", "hooks"))
 import output_replay  # noqa: E402
-import playbook_context  # noqa: E402
-import playbook_guard  # noqa: E402
-import playbook_math  # noqa: E402
-import playbook_nudge  # noqa: E402
-import playbook_stop  # noqa: E402
+import workbench_context  # noqa: E402
+import workbench_guard  # noqa: E402
+import workbench_math  # noqa: E402
+import workbench_nudge  # noqa: E402
+import workbench_stop  # noqa: E402
 import session_replay  # noqa: E402
 
 BIG_CALL = 200_000
@@ -35,14 +35,14 @@ BIG_INPUT = {"Bash": 2000, "Write": 20000, "Edit": 5000}  # characters of tool i
 INPUT_KEYS = {"Bash": ("command",), "Write": ("content",), "Edit": ("old_string", "new_string")}
 USAGE = (("input", "input_tokens"), ("cache_write", "cache_creation_input_tokens"),
          ("cache_read", "cache_read_input_tokens"), ("output", "output_tokens"))
-READ_DENY = "Playbook read guard:"
-STOP_MARK = playbook_stop.REASON.split(",")[0]  # "Playbook: you edited code this turn and ran nothing..."
+READ_DENY = "Workbench read guard:"
+STOP_MARK = workbench_stop.REASON.split(",")[0]  # "Workbench: you edited code this turn and ran nothing..."
 NUDGE_MARKS = ("Bash calls in a row have failed", "the same command failed twice")
 REJECTED = "doesn't want to proceed"
 CLEAR_MARK = "<command-name>/clear</command-name>"
 REBUILD_REPLIES = 3  # replies after a reset whose fresh tokens count as rebuilding the context
 MIN_RESETS = 5  # fewer resets than this and H stays the configured assumption
-CACHE_READ_PRICE = 0.10  # as in playbook_math.cache_effective_cost
+CACHE_READ_PRICE = 0.10  # as in workbench_math.cache_effective_cost
 MODELS = ("haiku", "sonnet", "opus")
 # Assumptions of the routing model; the logs record none of them.
 PARALLEL_P, OVERHEAD_C = 0.7, 0.1
@@ -163,7 +163,7 @@ class Report:
                 sizes, pending = [], None
             sizes.append(size)
             if pending is not None:
-                pending.append(playbook_math.cache_effective_cost(fresh, write, 0, 0))
+                pending.append(workbench_math.cache_effective_cost(fresh, write, 0, 0))
                 if len(pending) == REBUILD_REPLIES:
                     self.rebuild.append((kind, sum(pending)))
                     pending = None
@@ -172,7 +172,7 @@ class Report:
         for run in filter(None, stretches):
             deltas = [0] + [max(0, b - a) for a, b in zip(run, run[1:])]
             weight = run[0] + sum(deltas)
-            total += playbook_math.reread_tax(run[0], deltas) * weight
+            total += workbench_math.reread_tax(run[0], deltas) * weight
             once += weight
         if once:
             self.session_tax.append(total / once)
@@ -197,7 +197,7 @@ class Report:
 
     def reset_cost(self):
         taxes = sorted(self.session_tax)
-        current = playbook_context.HANDOFF_COST
+        current = workbench_context.HANDOFF_COST
         kinds = collections.Counter(kind for kind, _ in self.rebuild)
         estimate = None
         if len(self.rebuild) >= MIN_RESETS:
@@ -211,24 +211,24 @@ class Report:
                 "handoff_cost_estimate": estimate, "handoff_cost_current": current, "suggested": suggested}
 
     def routing(self):
-        strong = playbook_math.expected_model_cost(STRONG_COST, STRONG_PASS, DEBUG_COST)
+        strong = workbench_math.expected_model_cost(STRONG_COST, STRONG_PASS, DEBUG_COST)
         cheap_pass_needed = round(1 - (strong - CHEAP_COST) / DEBUG_COST, 1)
         return {"launches": len(self.launches),
                 "parallel_replies": sum(n > 1 for n in self.batches.values()),
                 "largest_batch": max(self.batches.values(), default=0),
                 "subagent_calls_by_model": dict(collections.Counter(self.sub_models.values()).most_common()),
-                "assumed_parallel_bound": playbook_math.optimal_parallel_agents(PARALLEL_P, OVERHEAD_C),
+                "assumed_parallel_bound": workbench_math.optimal_parallel_agents(PARALLEL_P, OVERHEAD_C),
                 "assumed_cheap_pass_needed": cheap_pass_needed}
 
     def add_quant(self, items):
-        stats = playbook_context.session_stats(items)
+        stats = workbench_context.session_stats(items)
         for key in ("cumulative", "once", "reads", "dup_reads", "dup_chars"):
             self.quant[key] += stats[key]
         self.growth += stats["growth"]
         if stats["turns"]:
             self.session_turns.append(stats["turns"])
         if stats["results"]:
-            self.snr.append(playbook_math.context_health(stats["total_signal"], stats["total_noise"])["snr_db"])
+            self.snr.append(workbench_math.context_health(stats["total_signal"], stats["total_noise"])["snr_db"])
 
     def quantitative(self, tokens):
         """None wherever there is nothing to divide by."""
@@ -237,18 +237,18 @@ class Report:
 
         total = tokens["input"] + tokens["cache_write"] + tokens["cache_read"]
         uncached = total + 5.0 * tokens["output"]
-        cost = playbook_math.cache_effective_cost(
+        cost = workbench_math.cache_effective_cost(
             tokens["input"], tokens["cache_write"], tokens["cache_read"], tokens["output"])
         growth = mean(self.growth, 0)
         q = self.quant
         return {
             "reread_tax_multiplier": round(q["cumulative"] / q["once"], 1) if q["once"] else None,
-            "cache_hit_ratio": round(playbook_math.cache_hit_ratio(tokens["cache_read"], total), 3) if total else None,
+            "cache_hit_ratio": round(workbench_math.cache_hit_ratio(tokens["cache_read"], total), 3) if total else None,
             "effective_cost_index": round(cost / uncached, 3) if uncached else None,
             "context_snr_db": mean(self.snr),
             "growth_tokens_per_reply": int(growth) if growth else None,
-            "optimal_reset_replies": playbook_math.optimal_reset_turns(
-                playbook_context.HANDOFF_COST, growth) if growth else None,
+            "optimal_reset_replies": workbench_math.optimal_reset_turns(
+                workbench_context.HANDOFF_COST, growth) if growth else None,
             "mean_session_replies": mean(self.session_turns),
             "duplicate_reads": q["dup_reads"] if q["reads"] else None,
             "duplicate_read_chars": q["dup_chars"] if q["reads"] else None,
@@ -287,17 +287,17 @@ class Report:
         key = str(attachment.get("toolUseID") or item.get("uuid") or self.hook_records)
         reason = str(out.get("permissionDecisionReason") or "")
         command = str(attachment.get("command") or "")
-        if out.get("permissionDecision") == "ask" and reason.startswith("Playbook guard: "):
+        if out.get("permissionDecision") == "ask" and reason.startswith("Workbench guard: "):
             if key not in self.recorded["guard"]:
                 self.recorded["guard"].add(key)
-                label = reason[len("Playbook guard: "):].split(".")[0]
-                self.asks[label if label in playbook_guard.WHY else "other"] += 1
+                label = reason[len("Workbench guard: "):].split(".")[0]
+                self.asks[label if label in workbench_guard.WHY else "other"] += 1
         if out.get("permissionDecision") == "deny" and reason.startswith(READ_DENY):
             self.recorded["read_deny"].add(key)
         if "updatedInput" in out:
-            if "playbook_read_guard" in command:
+            if "workbench_read_guard" in command:
                 self.recorded["grep_cap"].add(key)
-            elif "playbook_trim_tests" in command:
+            elif "workbench_trim_tests" in command:
                 self.recorded["trim"].add(key)
         if any(mark in text for mark in NUDGE_MARKS):
             self.recorded["nudge"].add(key)
@@ -359,7 +359,7 @@ class Report:
         self.leaks[kind]["chars"] += chars
 
     def end_streak(self, streak):
-        if len(streak) >= playbook_nudge.LIMIT:
+        if len(streak) >= workbench_nudge.LIMIT:
             self.leak("Bash failure streak", sum(streak))
             self.leaks["Bash failure streak"]["failed_calls"] += len(streak)
         del streak[:]
@@ -409,7 +409,7 @@ class Report:
             tokens["calls_over_200k"] += prompt > BIG_CALL
             if not sub:
                 tokens["main_calls"] += 1
-                tokens["main_calls_over_first"] += prompt >= playbook_context.FIRST
+                tokens["main_calls_over_first"] += prompt >= workbench_context.FIRST
         keys = ("calls", "subagent_calls", "main_calls", "main_calls_over_first", "calls_over_200k") + tuple(
             n for n, _ in USAGE)
         leaks = [dict(source=kind, **counts) for kind, counts in self.leaks.items()]
@@ -421,7 +421,7 @@ class Report:
         def recorded(hook):  # without any hook record a zero would be a guess
             return len(self.recorded[hook]) if self.hook_records or self.recorded[hook] else None
 
-        would = collections.Counter(filter(None, map(playbook_guard.check, self.commands)))
+        would = collections.Counter(filter(None, map(workbench_guard.check, self.commands)))
         read = self.leaks.get("large un-ranged Read", {})
         hooks = {
             "hook_records": self.hook_records,
@@ -474,8 +474,8 @@ def recommend(data):
             "%d of %d calls were over 200k context." % (tokens["calls_over_200k"], tokens["calls"]))
     share = 100 * tokens["main_calls_over_first"] / max(tokens["main_calls"], 1)
     if share >= 25:
-        add("Run /handoff then /clear between tasks, or lower PLAYBOOK_CONTEXT_FIRST to be told earlier.",
-            "%.0f%% of main-session calls had %s or more tokens of context." % (share, f"{playbook_context.FIRST:,}"))
+        add("Run /handoff then /clear between tasks, or lower WORKBENCH_CONTEXT_FIRST to be told earlier.",
+            "%.0f%% of main-session calls had %s or more tokens of context." % (share, f"{workbench_context.FIRST:,}"))
         add("Consider the --lean profile of install.py (lower autoCompactWindow, shorter outputs, haiku subagents).",
             "Those %d calls reread that context; %s cache-read tokens in all." % (
                 tokens["main_calls_over_first"], f"{tokens['cache_read']:,}"))
@@ -563,7 +563,7 @@ def reset_lines(r):
         lines.append("    median of input + 1.25 x cache writes in the first %d replies after a reset, / %.1f; "
                      "leaves out writing the summary or note" % (REBUILD_REPLIES, CACHE_READ_PRICE))
     if r["suggested"]:
-        lines.append("  suggested: PLAYBOOK_HANDOFF_COST=%d (now %d)" % (r["suggested"], r["handoff_cost_current"]))
+        lines.append("  suggested: WORKBENCH_HANDOFF_COST=%d (now %d)" % (r["suggested"], r["handoff_cost_current"]))
     return lines
 
 

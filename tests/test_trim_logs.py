@@ -1,4 +1,4 @@
-"""Capping of unbounded git log/diff and docker/kubectl logs by setup/hooks/playbook_trim_tests.py."""
+"""Capping of unbounded git log/diff and docker/kubectl logs by setup/hooks/workbench_trim_tests.py."""
 import io
 import json
 import os
@@ -13,7 +13,7 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HOOKS))
-import playbook_trim_tests as trim  # noqa: E402
+import workbench_trim_tests as trim  # noqa: E402
 
 
 class Which(unittest.TestCase):
@@ -64,9 +64,9 @@ class Hook(unittest.TestCase):
     def run_hook(self, command, mode="default", entry="cli", **rules):
         (self.dir / "settings.json").write_text(json.dumps({"permissions": rules}), encoding="utf-8")
         env = dict(os.environ, CLAUDE_CODE_ENTRYPOINT=entry, CLAUDE_CONFIG_DIR=str(self.dir),
-                   CLAUDE_PROJECT_DIR=str(self.dir), PLAYBOOK_DISABLED_HOOKS="")
+                   CLAUDE_PROJECT_DIR=str(self.dir), WORKBENCH_DISABLED_HOOKS="")
         data = {"permission_mode": mode, "cwd": str(self.dir), "tool_input": {"command": command}}
-        out = subprocess.run([sys.executable, str(HOOKS / "playbook_trim_tests.py")], env=env,
+        out = subprocess.run([sys.executable, str(HOOKS / "workbench_trim_tests.py")], env=env,
                              input=json.dumps(data).encode(), capture_output=True, check=True).stdout
         return json.loads(out)["hookSpecificOutput"] if out else None
 
@@ -89,7 +89,7 @@ class Hook(unittest.TestCase):
 
     def test_both_halves_keep_small_output_and_status(self):
         key = "head" + os.urandom(8).hex()
-        script = str(HOOKS / "playbook_trim_tests.py")
+        script = str(HOOKS / "workbench_trim_tests.py")
         first = subprocess.run([sys.executable, script, "--collect", key], input=b"a\r\nb", capture_output=True)
         second = subprocess.run([sys.executable, script, "--status", "3", key, "--filter"], capture_output=True)
         self.assertEqual((first.stdout, first.stderr), (b"", b""))
@@ -98,7 +98,7 @@ class Hook(unittest.TestCase):
 
     def test_long_output_keeps_the_log(self):
         key = "tail" + os.urandom(8).hex()
-        script = str(HOOKS / "playbook_trim_tests.py")
+        script = str(HOOKS / "workbench_trim_tests.py")
         data = b"".join(b"%d\n" % i for i in range(500))
         subprocess.run([sys.executable, script, "--collect", key], input=data, check=True)
         self.addCleanup(os.remove, trim.log_path(key))

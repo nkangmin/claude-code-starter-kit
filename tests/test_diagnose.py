@@ -49,11 +49,11 @@ def session():
     for n in range(3):
         rows += [call("f%d" % n, "Bash", {"command": "false " + SECRET}), result("f%d" % n, SECRET, True)]
     rows += [call("rm", "Bash", {"command": "rm -rf " + SECRET}), result("rm", "ok"),
-             hook("rm", "playbook_guard.py", {"permissionDecision": "ask", "permissionDecisionReason":
-                                              "Playbook guard: recursive delete. " + SECRET}),
-             hook("g", "playbook_read_guard.py", {"updatedInput": {"pattern": SECRET}}),
+             hook("rm", "workbench_guard.py", {"permissionDecision": "ask", "permissionDecisionReason":
+                                              "Workbench guard: recursive delete. " + SECRET}),
+             hook("g", "workbench_read_guard.py", {"updatedInput": {"pattern": SECRET}}),
              call("deny", "Read", {"file_path": "/x/y"}),
-             result("deny", "Playbook read guard: /x/y is 40 KB", True),
+             result("deny", "Workbench read guard: /x/y is 40 KB", True),
              {"type": "system", "subtype": "compact_boundary", "uuid": "c1", "timestamp": NOW,
               "compactMetadata": {"trigger": "auto", "preTokens": 180000}}]
     return rows
@@ -164,7 +164,7 @@ class Diagnose(unittest.TestCase):
         self.assertEqual((cost["resets"], cost["compactions"], cost["clears"]), (5, 4, 1))
         self.assertEqual(cost["handoff_cost_estimate"], 1_500_000)  # 3 x 1.25 x 40,000 / 0.1
         self.assertEqual(cost["suggested"], 1_500_000)
-        self.assertIn("PLAYBOOK_HANDOFF_COST=1500000", self.run_tool())
+        self.assertIn("WORKBENCH_HANDOFF_COST=1500000", self.run_tool())
 
     def test_reread_tax_per_session(self):
         self.write("p/s.jsonl", [reply("a", "a", 1, read=70), reply("b", "b", 1, read=170)])
@@ -196,7 +196,7 @@ class Diagnose(unittest.TestCase):
         install = read("install.py")
         self.assertIn("autoCompactWindow", install)
         self.assertIn('"--lean"', install)
-        self.assertIn("PLAYBOOK_CONTEXT_FIRST", read("setup", "hooks", "playbook_context.py"))
+        self.assertIn("WORKBENCH_CONTEXT_FIRST", read("setup", "hooks", "workbench_context.py"))
         for agent in ("web-reader", "scout", "debugger", "implementer"):
             self.assertTrue(os.path.isfile(os.path.join(REPO, "setup", "agents", agent + ".md")), agent)
 

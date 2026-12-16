@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "setup", "hooks"))
-from playbook_guard import check, token_count
+from workbench_guard import check, token_count
 
 SECRET = "printing a secret variable"
 ASKS = (

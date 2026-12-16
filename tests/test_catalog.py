@@ -304,7 +304,7 @@ class Live(unittest.TestCase):
         (self.cd / "mode").write_text("coding", encoding="utf-8")
         fake = Path(self.tmp.name) / "fake_claude.py"
         fake.write_text(FAKE, encoding="utf-8")
-        self.env = {**os.environ, "PYTHONUTF8": "1", "PLAYBOOK_CLAUDE_BIN": json.dumps([sys.executable, str(fake)])}
+        self.env = {**os.environ, "PYTHONUTF8": "1", "WORKBENCH_CLAUDE_BIN": json.dumps([sys.executable, str(fake)])}
 
     def run_view(self, *args, env=None):
         return subprocess.run([sys.executable, str(ROOT / "tools" / "catalog_view.py"), "--claude-dir", str(self.cd), *args],
@@ -324,7 +324,7 @@ class Live(unittest.TestCase):
         self.assertEqual(before, sorted(str(p) for p in self.cd.rglob("*")))
 
     def test_live_without_claude_cli(self):
-        env = {**self.env, "PLAYBOOK_CLAUDE_BIN": json.dumps([sys.executable, str(Path(self.tmp.name) / "nope.py")])}
+        env = {**self.env, "WORKBENCH_CLAUDE_BIN": json.dumps([sys.executable, str(Path(self.tmp.name) / "nope.py")])}
         r = self.run_view("--lang", "en", env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Check before saving", r.stdout)

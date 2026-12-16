@@ -9,7 +9,7 @@ python3 tools/token_report.py
 ```
 `~/.claude/projects/`에서 날짜별 호출 수, 입력·출력 토큰을 출력하고, 캐시 쓰기와 읽기를 따로 보여준다. 새 도구 출력은 캐시 읽기보다 비싸게 캐시에 쓰이므로, 출력을 줄이면 토큰보다 비용이 더 준다. [caveman](https://github.com/JuliusBrussee/caveman)은 입력은 16.3% 줄었지만 캐시 쓰기가 57.2% 줄어 비용이 42.9% 낮아졌다고 보고한다(자체 실행, 과제 32개).
 
-`python3 tools/diagnose.py`에는 "Quantitative efficiency" 항목(재읽기 배수, 캐시 적중률, 비용 지수, 신호 대 잡음, 세션당 응답 수, 중복 읽기)이 있다. "estimate"로 표시된 줄은 측정이 아니라 [playbook_math.py](../../setup/hooks/playbook_math.py)의 모델에서 나온 값이다.
+`python3 tools/diagnose.py`에는 "Quantitative efficiency" 항목(재읽기 배수, 캐시 적중률, 비용 지수, 신호 대 잡음, 세션당 응답 수, 중복 읽기)이 있다. "estimate"로 표시된 줄은 측정이 아니라 [workbench_math.py](../../setup/hooks/workbench_math.py)의 모델에서 나온 값이다.
 
 **측정함** (CLI, 기기 한 대, 시작 크기만)
 - 첫 요청: 약 34,200 → 15,500 토큰. 반복 측정 시 수천씩 차이가 난다.

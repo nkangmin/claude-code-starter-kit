@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One process per hook event: `playbook_dispatch.py <event>` runs the playbook hooks of that event in order.
+"""One process per hook event: `workbench_dispatch.py <event>` runs the workbench hooks of that event in order.
 
 Python starts once instead of two or three times. The hook files stay as they are and work alone; this file
 imports each one, gives it the same stdin JSON, captures what it prints and merges the answers:
@@ -8,7 +8,7 @@ imports each one, gives it the same stdin JSON, captures what it prints and merg
   user-prompt    context, scope, router   additionalContext and systemMessage joined with newlines
   session-start  session, compact (compact only when source is "compact")   plain text, joined
 Every hook runs in its own try block: an error or garbage output in one never silences the others. The hooks
-read PLAYBOOK_DISABLED_HOOKS themselves, so a disabled name is skipped exactly as when run alone. Always exit 0.
+read WORKBENCH_DISABLED_HOOKS themselves, so a disabled name is skipped exactly as when run alone. Always exit 0.
 """
 import importlib
 import io
@@ -17,10 +17,10 @@ import os
 import sys
 
 GROUPS = {
-    "pre-bash": [("guard", "playbook_guard"), ("trim", "playbook_trim_tests")],
-    "pre-edit": [("editguard", "playbook_edit_guard"), ("orchestrate", "playbook_orchestrate_guard")],
-    "user-prompt": [("context", "playbook_context"), ("scope", "playbook_scope"), ("router", "playbook_router")],
-    "session-start": [("session", "playbook_session"), ("compact", "playbook_compact")],
+    "pre-bash": [("guard", "workbench_guard"), ("trim", "workbench_trim_tests")],
+    "pre-edit": [("editguard", "workbench_edit_guard"), ("orchestrate", "workbench_orchestrate_guard")],
+    "user-prompt": [("context", "workbench_context"), ("scope", "workbench_scope"), ("router", "workbench_router")],
+    "session-start": [("session", "workbench_session"), ("compact", "workbench_compact")],
 }
 FINAL = ("ask", "deny")
 
@@ -36,7 +36,7 @@ def run(module, raw, pre=False):
         sys.stderr = io.StringIO()
         mod = importlib.import_module(module)
         try:
-            mod.main([]) if module == "playbook_trim_tests" else mod.main()  # trim would read sys.argv
+            mod.main([]) if module == "workbench_trim_tests" else mod.main()  # trim would read sys.argv
         except SystemExit as exc:
             code = exc.code
             if pre and code not in (None, 0):

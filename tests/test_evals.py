@@ -51,14 +51,14 @@ class PluginRun(unittest.TestCase):
         self.assertNotIn("--plugin-dir", claude_command("x"))
 
     def test_session_rules_can_be_forced(self):
-        hook = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "playbook_session.py"
+        hook = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "workbench_session.py"
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "CLAUDE.md").write_text("<!-- playbook:begin -->", encoding="utf-8")
-            env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, PLAYBOOK_DISABLED_HOOKS="")
+            (Path(folder) / "CLAUDE.md").write_text("<!-- workbench:begin -->", encoding="utf-8")
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, WORKBENCH_DISABLED_HOOKS="")
             for force, expected in (("", False), ("1", True)):
-                out = subprocess.run([sys.executable, str(hook)], env=dict(env, PLAYBOOK_FORCE_RULES=force),
+                out = subprocess.run([sys.executable, str(hook)], env=dict(env, WORKBENCH_FORCE_RULES=force),
                                      capture_output=True).stdout
-                self.assertEqual(b"Playbook rules" in out, expected)
+                self.assertEqual(b"Workbench rules" in out, expected)
 
 
 class Checks(unittest.TestCase):

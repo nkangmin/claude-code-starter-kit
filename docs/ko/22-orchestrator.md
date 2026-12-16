@@ -32,7 +32,7 @@
 - 독립된 부분만 나눈다. `implementer`는 sqrt(병렬 비율 / 조율 비용) 정도이며 4개를 넘지 않는다.
 - 실패는 `debugger`가 실패 로그와 관련 코드만 보고 원인을 찾는다. 같은 부분이 두 번 실패하면 그 컨텍스트에서의 재시도를 멈추고(새 `debugger`에 오류 끝부분과 path:line만 넘긴다) 올린다(haiku → sonnet, sonnet → opus `architect`/`reviewer` 진단). 그래도 실패하면 멈추고 묻는다. 상향 이력과 남은 위험은 `PLAN.md`에, 계획이 없으면 `PROGRESS.md`에 적는다.
 - 서브에이전트는 사용자 승인을 기다릴 수 없어서, `chief-orchestrator`를 서브에이전트로 부르면 `NEEDS_APPROVAL`과 계획을 돌려준다.
-- 훅 두 개가 이를 뒷받침한다([13](13-install.md)). `playbook_orchestrate_guard.py`는 위험 경로(auth, login, payment, migration, schema, deploy, security 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, 대화 기록에 `PLAN.md`·사용자 승인·`chief-orchestrator`/`architect` 실행이 없으면 없는 동안 계속 거절한다. `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md`, 테스트는 제외하고 오류가 나면 수정을 허용한다. `playbook_router.py`는 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하며 슬래시 명령과 일반 요청에는 조용하다. `PLAYBOOK_DISABLED_HOOKS=orchestrate` 또는 `router`로 끈다.
+- 훅 두 개가 이를 뒷받침한다([13](13-install.md)). `workbench_orchestrate_guard.py`는 위험 경로(auth, login, payment, migration, schema, deploy, security 등) 수정이나 한 턴의 세 번째 코드 파일 수정을, 대화 기록에 `PLAN.md`·사용자 승인·`chief-orchestrator`/`architect` 실행이 없으면 없는 동안 계속 거절한다. `PLAN.md`, `PROGRESS.md`, `SESSION_NOTES.md`, 테스트는 제외하고 오류가 나면 수정을 허용한다. `workbench_router.py`는 일상어 요청을 `/idea`, `/fix`, `/check`, `/hf-models`, `chief-orchestrator`로 안내하며 슬래시 명령과 일반 요청에는 조용하다. `WORKBENCH_DISABLED_HOOKS=orchestrate` 또는 `router`로 끈다.
 - 가드는 `PLAN.md`, 거절 뒤의 `chief-orchestrator`/`architect` 호출, 또는 사용자의 yes가 있을 때까지 계속 거절한다. 새 L3 요청이 오면 다시 작동하고, 오케스트레이션된 세션의 서브에이전트는 제외된다. 라우터는 L3를 먼저 보고, `/idea` 트리거가 더 좁으며, 몇 마디 덧붙인 yes 답도 받아들인다. 한계: Bash로 쓰는 파일은 편집 훅을 우회하고, Claude가 직접 쓴 `PLAN.md`도 계획으로 인정된다.
 
 ## 작업 모드별

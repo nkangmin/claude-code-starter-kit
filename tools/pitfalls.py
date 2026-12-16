@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import diagnose  # noqa: E402
 import eval_mine  # noqa: E402
-import playbook_guard  # noqa: E402  (diagnose put the hooks folder on the path)
+import workbench_guard  # noqa: E402  (diagnose put the hooks folder on the path)
 
 MIN_REPEAT = 3  # fewer failures of one shape is not a pattern
 MAX_SHAPES = 8
@@ -56,7 +56,7 @@ ERRORS = (  # first match wins
     ("merge conflict", r"CONFLICT \(|Merge conflict"),
     ("test failure", r"AssertionError|FAILED|[Tt]ests? failed|failures=\d"),
 )
-SKIPPED = (diagnose.REJECTED, "Playbook guard", "hook error", "[Request interrupted")
+SKIPPED = (diagnose.REJECTED, "Workbench guard", "hook error", "[Request interrupted")
 
 
 def shape(command):
@@ -157,11 +157,11 @@ def scan(root, days=None, project=None):
                 key = str(attachment.get("toolUseID") or uuid)
                 if out.get("permissionDecision") == "deny" and reason.startswith(diagnose.READ_DENY):
                     denied.add(key)
-                if (out.get("permissionDecision") == "ask" and reason.startswith("Playbook guard: ")
+                if (out.get("permissionDecision") == "ask" and reason.startswith("Workbench guard: ")
                         and key not in asked):
                     asked.add(key)
-                    label = reason[len("Playbook guard: "):].split(".")[0]
-                    asks[label if label in playbook_guard.WHY else "other"] += 1
+                    label = reason[len("Workbench guard: "):].split(".")[0]
+                    asks[label if label in workbench_guard.WHY else "other"] += 1
             for block in blocks:
                 if block.get("type") != "tool_result" or block.get("is_error") is not True:
                     continue

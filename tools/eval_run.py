@@ -93,7 +93,7 @@ def trial(task, model, timeout, keep=None, label="", vanilla=False, plugin=None,
         if command[0].lower().endswith((".cmd", ".bat")):  # cmd.exe cuts an argument at a newline
             feed = {"input": command.pop(2).encode("utf-8")}
         # a plugin under test must add its rules even if ~/.claude (excluded by vanilla) already has them
-        env = dict(os.environ, PLAYBOOK_FORCE_RULES="1") if plugin and vanilla else None
+        env = dict(os.environ, WORKBENCH_FORCE_RULES="1") if plugin and vanilla else None
         try:
             run = subprocess.run(command, cwd=work, capture_output=True, timeout=timeout, env=env, **feed)
             answer = run.stdout.decode("utf-8", "replace")
