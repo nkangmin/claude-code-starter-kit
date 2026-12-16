@@ -1,6 +1,6 @@
 # 22. 최고조율 에이전트
 
-큰 요청은 먼저 크기를 재고, 필요한 만큼만 팀을 만든다. 플러그인은 세션 시작 때 짧은 규칙으로 이 판단을 켜고(L0~L2는 coding 모드, L3 게이트는 모든 모드), `/starter-kit:orchestrate <작업>`으로 직접 부를 수 있다. 메인 에이전트로 쓰려면 `claude --agent starter-kit:chief-orchestrator`.
+큰 요청은 먼저 크기를 재고, 필요한 만큼만 팀을 만든다. 플러그인은 세션 시작 때 짧은 규칙으로 이 판단을 켜고(L0~L2는 coding 모드, L3 게이트는 모든 모드), `/workbench:orchestrate <작업>`으로 직접 부를 수 있다. 메인 에이전트로 쓰려면 `claude --agent workbench:chief-orchestrator`.
 
 크기는 불확실성, 결합도, 영향 범위, 비용 대비 효과로 정한다(파일 수는 힌트일 뿐). 에이전트는 따로 읽게 해서 아끼는 양이나 잡는 위험이 지시와 다시 읽는 비용보다 클 때만 더한다.
 

@@ -3,6 +3,7 @@
 Versions follow the plugin version in `setup/.claude-plugin/plugin.json`. Dates are when the change was pushed.
 
 ## Unreleased
+- **Plugin renamed to `workbench`:** install as `workbench@claude-code-workbench`; skills and agents are `workbench:…`. Uninstall the old `starter-kit` plugin first, or hooks run twice.
 - **Mode backup:** `judge()` restores protected items stranded in `*-off/`; new `mode_backup.py live-cards [--lang] [--html [OUT]] [--open]` shows the real on/off state from any folder.
 - **Catalog:** new `catalog_render.py` CLI (`--live`, `--demo`, `--mode`, `--claude-dir`, `--lang`, `--html`, `--open`) and an upgraded HTML dashboard (header, search, two-row filters, copy button); `tools/catalog_view.py` is a thin wrapper. The `/start` tip and docs now use the portable `live-cards` command. `catalog.json` agent modes match `mode_backup.AGENT_POLICY` (parity test); dashboard counters equal the rendered cards and the active mode shows in the top badge (also `render-cards --html`). `catalog_view.py` shows the real state by default, `--demo` shows sample statuses and `--mode coding` previews a switch.
 - **Dispatcher:** new `playbook_dispatch.py <event>` runs the hooks of one event in a single Python process (events `pre-bash`, `pre-edit`, `user-prompt`, `session-start`). Processes per event: pre-bash 2 to 1, pre-edit 2 to 1, user-prompt 3 to 1, session-start 2 to 1. The individual hooks still work standalone and `PLAYBOOK_DISABLED_HOOKS` is unchanged. `tools/doctor.py` warns if both the legacy entries and the dispatcher entries run.

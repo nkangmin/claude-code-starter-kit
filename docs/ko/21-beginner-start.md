@@ -6,14 +6,14 @@ Claude Code와 Python 3, git이 필요하다. Windows는 [Git for Windows](https
 /plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-workbench
+/plugin install workbench@claude-code-workbench
 ```
 그다음 새 세션을 연다.
 
 ## 2. 첫 명령 (2분)
 내 프로젝트 폴더에서 `claude`를 켜고:
 ```text
-/starter-kit:start
+/workbench:start
 ```
 같은 이름의 다른 명령이 없으면 `/start`만 쳐도 된다. 프로젝트 구조, 안전 점검(비밀 파일 읽기를 막는 deny 규칙, `.gitignore`, CLAUDE.md, git, git이 이미 추적하는 비밀 파일, 권한 모드), 바로 써 볼 프롬프트 3개, 기본 조작을 보여 준다. 비밀 파일은 열지 않고 프로젝트 파일은 바꾸지 않으며, git에는 추적하는 파일 목록만 묻는다. 추적 중인 비밀 파일이 있으면 `git rm --cached` 방법을 알려 준다(이전 커밋에는 남으므로 키를 교체한다). `bypassPermissions`는 경고하고 `acceptEdits`를 제안할 수 있다. 고칠 것은 단계마다 `예`를 받고, 승인한 단계만 한다. 코치 모드 설정만 Claude 설정 폴더에 저장한다. (`install.py`로 설치했다면 `--agents`가 있어야 `/start`가 생긴다.)
 
@@ -30,7 +30,7 @@ Claude Code와 Python 3, git이 필요하다. Windows는 [Git for Windows](https
 `Esc`는 실행 중인 작업을 멈춘다. `/rewind`는 바꾸기 전 시점으로 돌아간다. git 저장소라면 큰 작업 전에 커밋해 둔다.
 
 ## 설명을 쉽게 받고 싶다면
-`/start`를 실행하면 코치 모드가 켜져, 변경할 때마다 "무엇을 바꿨고, 어떻게 확인하고, 다음에 뭘 할지"를 쉬운 말로 붙인다(토큰을 조금 더 쓴다). 새 세션에서도 유지되며 `/start off`(플러그인은 `/starter-kit:start off`)로 끈다. 환경 변수 `PLAYBOOK_COACH=1` 또는 `0`은 저장된 설정보다 우선한다.
+`/start`를 실행하면 코치 모드가 켜져, 변경할 때마다 "무엇을 바꿨고, 어떻게 확인하고, 다음에 뭘 할지"를 쉬운 말로 붙인다(토큰을 조금 더 쓴다). 새 세션에서도 유지되며 `/start off`(플러그인은 `/workbench:start off`)로 끈다. 환경 변수 `PLAYBOOK_COACH=1` 또는 `0`은 저장된 설정보다 우선한다.
 
 ## 일상어로 말하기
 플러그인을 쓰면 명령 이름을 몰라도 된다. "앱을 만들고 싶어", "이 테스트가 실패해" 같은 요청에는 `/idea`나 `/fix`를 안내하는 한 줄이 붙는다(`/check`, `/hf-models`, 결제·로그인·마이그레이션 작업이면 chief-orchestrator도). 슬래시 명령과 일반 요청에는 아무것도 붙지 않는다. 위험한 수정(auth, payment, migration, deploy)이나 한 턴의 세 번째 코드 파일 앞에서는 Claude가 멈추고 먼저 계획하자고 묻는다. 계획, 승인("네"), 오케스트레이터 실행 중 하나가 있을 때까지 가드가 계속 막는다(멈춘 직후 쓴 `PLAN.md`는 답할 때까지 보류된다)([22](22-orchestrator.md)). 설치와 켠 플러그인은 새 세션부터 적용되고, 로그인(OAuth)과 claude.ai 웹 토글은 직접 해야 한다.

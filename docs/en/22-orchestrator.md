@@ -1,6 +1,6 @@
 # 22. The chief orchestrator
 
-A large request is sized first, and only the team it needs is built. The plugin turns this on with a short rule set at session start (L0-L2 in coding mode, the L3 gate in every mode); `/starter-kit:orchestrate <task>` calls it directly, and `claude --agent starter-kit:chief-orchestrator` makes it the main agent.
+A large request is sized first, and only the team it needs is built. The plugin turns this on with a short rule set at session start (L0-L2 in coding mode, the L3 gate in every mode); `/workbench:orchestrate <task>` calls it directly, and `claude --agent workbench:chief-orchestrator` makes it the main agent.
 
 Size comes from uncertainty, coupling, blast radius and cost against benefit (file count is only a hint). An agent is added only if the reading it keeps separate or the risk it catches is worth its brief and the rereading.
 

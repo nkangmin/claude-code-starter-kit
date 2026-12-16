@@ -59,7 +59,7 @@ The active mode is kept in `~/.claude/mode` (coding when unset). `CLAUDE.md` hol
 /plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-workbench
+/plugin install workbench@claude-code-workbench
 ```
 
 ### What the plugin runs, and its limits

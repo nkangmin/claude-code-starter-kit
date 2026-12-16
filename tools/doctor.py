@@ -98,10 +98,10 @@ def check_hooks(report, root, settings, layers):
     plugins = {}
     for layer in layers:
         plugins.update(as_dict(layer.get("enabledPlugins")))
-    plugin = any(k.startswith("starter-kit@") and v is True for k, v in plugins.items())
+    plugin = any(k.startswith(("workbench@", "starter-kit@")) and v is True for k, v in plugins.items())
     if ours and plugin:
-        report.add("FAIL", "install.py hooks and the starter-kit plugin are both enabled, so hooks fire twice",
-                   "disable the starter-kit plugin in /plugin, or run python install.py --uninstall")
+        report.add("FAIL", "install.py hooks and the workbench plugin are both enabled, so hooks fire twice",
+                   "disable the workbench plugin in /plugin, or run python install.py --uninstall")
     elif not (ours or plugin or record):
         report.add("WARN", "no workbench hooks are enabled", "run python install.py --apply or enable the plugin")
     else:

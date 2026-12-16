@@ -59,7 +59,7 @@ python3 install.py --uninstall
 /plugin marketplace add nkangmin/claude-code-workbench
 ```
 ```text
-/plugin install starter-kit@claude-code-workbench
+/plugin install workbench@claude-code-workbench
 ```
 
 ### 플러그인이 실행하는 것과 한계

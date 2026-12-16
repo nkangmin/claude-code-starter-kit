@@ -31,13 +31,13 @@ python3 tools/doctor.py
 ## 플러그인 (훅, 규칙, 에이전트, 스킬)
 `install.py` 대신 Claude Code 플러그인으로 설치할 수 있다:
 ```text
-/plugin install starter-kit --marketplace nkangmin/claude-code-workbench
+/plugin install workbench --marketplace nkangmin/claude-code-workbench
 ```
-셸에서는 `claude plugin marketplace add nkangmin/claude-code-workbench` 뒤 `claude plugin install starter-kit@claude-code-workbench`.
+셸에서는 `claude plugin marketplace add nkangmin/claude-code-workbench` 뒤 `claude plugin install workbench@claude-code-workbench`.
 
 - 훅: 명령 가드, 읽기·Grep 상한, 테스트·빌드 출력 자르기, 반복 실패 넛지, 편집 가드, 편집 뒤 문법 검사, 컨텍스트 알림, 모호한 요청 확인, 압축 뒤 진행 파일 다시 넣기([hooks.json](../../setup/hooks/hooks.json)).
 - 규칙: 플러그인의 `CLAUDE.md`는 불러지지 않으므로 SessionStart 훅이 공통 규칙과 현재 작업 모드의 규칙을 넣는다.
-- 에이전트 8개([22](22-orchestrator.md)), 스킬 `/starter-kit:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`, `fix`, `check`, `idea`, 작업 모드 명령 `coding`, `document`, `research`, `data`, `mode-undo`, `mode-reset`.
+- 에이전트 8개([22](22-orchestrator.md)), 스킬 `/workbench:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`, `fix`, `check`, `idea`, 작업 모드 명령 `coding`, `document`, `research`, `data`, `mode-undo`, `mode-reset`.
 - deny 규칙과 설정은 플러그인이 더하지 못한다(`/start`가 `.env` 보호가 없거나 git이 이미 비밀 파일을 추적하면 알려 준다).
 - **플러그인과 `install.py` 중 하나만 쓴다.** 둘 다 쓰면 훅이 두 번 돈다.
 - Windows: 훅은 bash에서 `python3`, `python`, `py -3` 순으로 시도한다. Git Bash가 없으면 플러그인 훅이 돌지 않으니 `install.py`를 쓴다. 자르기 훅은 Bash 도구만 바꿔 쓰고 PowerShell은 바꾸지 않는다. Windows에서 직접 확인하지는 않았다.

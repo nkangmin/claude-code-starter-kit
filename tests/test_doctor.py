@@ -78,7 +78,7 @@ class Doctor(unittest.TestCase):
 
     def test_double_hooks_disabled_hooks_and_drift(self):
         self.install()
-        self.settings({"enabledPlugins": {"starter-kit@claude-code-workbench": True}, "disableAllHooks": True,
+        self.settings({"enabledPlugins": {"workbench@claude-code-workbench": True}, "disableAllHooks": True,
                        "autoCompactWindow": 200000, "modelSettings": {"m1": {"autoCompactWindow": 900000}}})
         put(self.claude / "hooks" / install.HOOKS[0], "changed")
         self.assertIn("fire twice", self.lines("FAIL"))

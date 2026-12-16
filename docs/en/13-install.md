@@ -31,13 +31,13 @@ A read-only health audit: where the hooks come from (and whether plugin and `ins
 ## Plugin (hooks, rules, agents, skills)
 Instead of `install.py` you can install a Claude Code plugin:
 ```text
-/plugin install starter-kit --marketplace nkangmin/claude-code-workbench
+/plugin install workbench --marketplace nkangmin/claude-code-workbench
 ```
-In a shell: `claude plugin marketplace add nkangmin/claude-code-workbench`, then `claude plugin install starter-kit@claude-code-workbench`.
+In a shell: `claude plugin marketplace add nkangmin/claude-code-workbench`, then `claude plugin install workbench@claude-code-workbench`.
 
 - Hooks: command guard, read and Grep caps, shorter test and build output, repeated-failure nudge, edit guard, syntax check after edits, context note, vague-request check, progress file after compaction ([hooks.json](../../setup/hooks/hooks.json)).
 - Rules: a plugin's `CLAUDE.md` is not loaded, so a SessionStart hook adds the common rules and the block for the current work mode.
-- Eight agents ([22](22-orchestrator.md)) and the skills `/starter-kit:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`, `fix`, `check`, `idea`, plus the work-mode commands `coding`, `document`, `research`, `data`, `mode-undo`, `mode-reset`.
+- Eight agents ([22](22-orchestrator.md)) and the skills `/workbench:start`, `orchestrate`, `safe-ask`, `handoff`, `kit-init`, `hf-models`, `fix`, `check`, `idea`, plus the work-mode commands `coding`, `document`, `research`, `data`, `mode-undo`, `mode-reset`.
 - A plugin cannot add deny rules or settings (`/start` warns when `.env` is unprotected or git already tracks a secret file).
 - **Use either the plugin or `install.py`.** With both, hooks run twice.
 - Windows: hooks run in bash and try `python3`, `python`, `py -3`. Without Git Bash the plugin hooks do not run; use `install.py`. The trim hook rewrites only the Bash tool, not PowerShell. Not tried on a Windows machine.
