@@ -1,8 +1,8 @@
 """Each eval task must be fair: the starting project fails its hidden test, the reference solution passes."""
+import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +14,32 @@ EVALS = Path(__file__).resolve().parent.parent / "evals"
 
 sys.path.insert(0, str(EVALS.parent / "tools"))
 from eval_run import IGNORE, check_command, claude_command, run_check  # noqa: E402
+
+
+def call_main(path, data, env):
+    """Run path's main() in this process (stdin `data`, os.environ = env); returns stdout bytes. A crash raises.
+    Same as running the file, minus a new Python start (0.5s+ each on Windows)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_inproc_" + Path(path).stem, str(path))
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.stdin, sys.stdout, sys.argv, os.environ.copy()
+    sys.path.insert(0, str(Path(path).parent))
+    out = io.BytesIO()
+    try:
+        os.environ.clear()
+        os.environ.update(env)
+        sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+        sys.stdout = io.TextIOWrapper(out, encoding="utf-8", newline="\n", write_through=True)
+        sys.argv = [str(path)]
+        spec.loader.exec_module(module)
+        if module.main():
+            raise AssertionError("main() failed")
+        sys.stdout.flush()
+        return out.getvalue()
+    finally:
+        sys.stdin, sys.stdout, sys.argv = saved[:3]
+        os.environ.clear()
+        os.environ.update(saved[3])
 
 
 def load(name):
@@ -56,8 +82,7 @@ class PluginRun(unittest.TestCase):
             (Path(folder) / "CLAUDE.md").write_text("<!-- workbench:begin -->", encoding="utf-8")
             env = dict(os.environ, CLAUDE_CONFIG_DIR=folder, WORKBENCH_DISABLED_HOOKS="")
             for force, expected in (("", False), ("1", True)):
-                out = subprocess.run([sys.executable, str(hook)], env=dict(env, WORKBENCH_FORCE_RULES=force),
-                                     capture_output=True).stdout
+                out = call_main(hook, b"", dict(env, WORKBENCH_FORCE_RULES=force))
                 self.assertEqual(b"Workbench rules" in out, expected)
 
 

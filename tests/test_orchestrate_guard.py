@@ -1,3 +1,5 @@
+import importlib
+import io
 import json
 import os
 import subprocess
@@ -12,6 +14,30 @@ HOOK = Path(__file__).resolve().parent.parent / "setup" / "hooks" / "workbench_o
 HOOKS = HOOK.parent
 
 
+def call_hook(raw, env):
+    """The hook's main() in this process (stdin `raw`, os.environ = env); returns (code, stdout bytes).
+    Same as running the file, minus a new Python start (0.5s+ each on Windows). A crash raises."""
+    saved = sys.stdin, sys.stdout, os.environ.copy()
+    sys.path.insert(0, str(HOOKS))
+    out = io.BytesIO()
+    try:
+        os.environ.clear()
+        os.environ.update(env)
+        sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
+        sys.stdout = io.TextIOWrapper(out, encoding="utf-8", newline="\n", write_through=True)
+        try:
+            code = importlib.import_module("workbench_orchestrate_guard").main() or 0
+        except SystemExit as exc:
+            code = exc.code or 0
+        sys.stdout.flush()
+        return code, out.getvalue()
+    finally:
+        sys.stdin, sys.stdout = saved[:2]
+        os.environ.clear()
+        os.environ.update(saved[2])
+        sys.path.remove(str(HOOKS))
+
+
 class Guard(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -22,7 +48,7 @@ class Guard(unittest.TestCase):
         self.state = self.base / "state"
         self.sid = "sess1"
 
-    def run_hook(self, path, sid=None, raw=None, transcript=None, **env):
+    def run_hook(self, path, sid=None, raw=None, transcript=None, real=False, **env):
         payload = {"session_id": sid or self.sid, "cwd": str(self.root), "tool_name": "Edit",
                    "tool_input": {"file_path": str(self.root / path)}}
         if transcript:
@@ -30,16 +56,21 @@ class Guard(unittest.TestCase):
         full = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
         full.pop("WORKBENCH_DISABLED_HOOKS", None)
         full.update(env)
-        out = subprocess.run([sys.executable, str(HOOK)], input=raw if raw is not None else json.dumps(payload).encode(),
-                             capture_output=True, env=full, timeout=30)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        return json.loads(out.stdout)["hookSpecificOutput"] if out.stdout.strip() else None
+        data = raw if raw is not None else json.dumps(payload).encode()
+        if real:  # a real Python start: the file runs and exits 0
+            out = subprocess.run([sys.executable, str(HOOK)], input=data, capture_output=True, env=full, timeout=30)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            stdout = out.stdout
+        else:
+            code, stdout = call_hook(data, full)
+            self.assertEqual(code, 0)
+        return json.loads(stdout)["hookSpecificOutput"] if stdout.strip() else None
 
     def state_file(self):
         return self.state / ("orch-%s.json" % self.sid)
 
     def test_high_risk_keeps_denying_with_three_ways_out(self):
-        first = self.run_hook("src/payment/charge.py")
+        first = self.run_hook("src/payment/charge.py", real=True)
         self.assertEqual(first["permissionDecision"], "deny")
         for text in ("chief-orchestrator", "PLAN.md", "user agrees"):
             self.assertIn(text, first["permissionDecisionReason"])
@@ -89,8 +120,7 @@ class Guard(unittest.TestCase):
         data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
                 "tool_input": {"file_path": str(self.root / "auth/x.py")}}
         env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
-        run = lambda: subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(),
-                                     capture_output=True, env=env).stdout.strip()
+        run = lambda: call_hook(json.dumps(data).encode(), env)[1].strip()
         self.assertTrue(run())
         t.write_text(self.call(), encoding="utf-8")
         self.state_file().write_text(json.dumps({"denied_offset": 10 ** 6}), encoding="utf-8")  # call is "before" it
@@ -114,7 +144,7 @@ class Guard(unittest.TestCase):
         main.write_text(self.call(), encoding="utf-8")
         self.state.mkdir()
         self.state_file().write_text(json.dumps({"denied_offset": main.stat().st_size}), encoding="utf-8")
-        out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(), capture_output=True, env=env).stdout
+        out = call_hook(json.dumps(data).encode(), env)[1]
         self.assertTrue(out.strip())
         self.assertEqual(json.loads(self.state_file().read_text())["denied_offset"], main.stat().st_size)
         self.assertEqual(self.run_hook("auth/x.py", transcript=main)["permissionDecision"], "deny")
@@ -128,8 +158,7 @@ class Guard(unittest.TestCase):
         data = {"session_id": self.sid, "cwd": str(self.root), "agent_id": "ag1", "transcript_path": str(t),
                 "tool_input": {"file_path": str(self.root / "auth/x.py")}}
         env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(self.root))
-        run = lambda: subprocess.run([sys.executable, str(HOOK)], input=json.dumps(data).encode(),
-                                     capture_output=True, env=env).stdout.strip()
+        run = lambda: call_hook(json.dumps(data).encode(), env)[1].strip()
         self.assertTrue(run())  # no parent transcript: denied
         self.state.mkdir(exist_ok=True)
         parent.write_text(self.call(), encoding="utf-8")
@@ -263,8 +292,9 @@ class Guard(unittest.TestCase):
         sub.mkdir()
         payload = {"session_id": "g", "cwd": str(sub), "tool_input": {"file_path": str(sub / "auth.py")}}
         env = dict(os.environ, WORKBENCH_STATE_DIR=str(self.state), CLAUDE_PROJECT_DIR=str(sub))
-        out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload).encode(), capture_output=True, env=env)
-        self.assertEqual(out.stdout.strip(), b"")
+        code, out = call_hook(json.dumps(payload).encode(), env)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), b"")
 
     def test_approval_in_state_allows(self):
         self.state.mkdir()

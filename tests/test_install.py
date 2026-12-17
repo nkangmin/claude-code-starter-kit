@@ -20,6 +20,25 @@ sys.path.insert(0, str(ROOT))
 import install  # noqa: E402
 
 
+_SOURCE_BYTES = {}
+_real_read_bytes = Path.read_bytes
+
+
+def _cached_read_bytes(self):
+    """The kit's own source files never change during a run: read each once (opens are slow on Windows)."""
+    if install.SOURCE in self.parents or install.TEAM_SOURCE in self.parents:
+        if self not in _SOURCE_BYTES:
+            _SOURCE_BYTES[self] = _real_read_bytes(self)
+        return _SOURCE_BYTES[self]
+    return _real_read_bytes(self)
+
+
+def setUpModule():
+    patcher = mock.patch.object(Path, "read_bytes", _cached_read_bytes)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 def run(folder, *args):
     with contextlib.redirect_stdout(io.StringIO()):
         return install.main(["--claude-dir", str(folder), *args])
@@ -29,10 +48,41 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def call_hook(name, data, env=None):
+    """Run setup/hooks/<name> main() in this process (stdin `data`, os.environ = env or current); returns stdout text.
+    Same as running the file minus a new Python start (0.5s+ each on Windows). A crash raises."""
+    import importlib.util
+    path = ROOT / "setup" / "hooks" / name
+    spec = importlib.util.spec_from_file_location("_inproc_" + path.stem, str(path))
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.stdin, sys.stdout, sys.argv, os.environ.copy()
+    sys.path.insert(0, str(path.parent))
+    out = io.BytesIO()
+    try:
+        if env is not None:
+            os.environ.clear()
+            os.environ.update(env)
+        raw = data if isinstance(data, bytes) else data.encode("utf-8")
+        sys.stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
+        sys.stdout = io.TextIOWrapper(out, encoding="utf-8", newline="\n", write_through=True)
+        sys.argv = [str(path)]
+        spec.loader.exec_module(module)
+        try:
+            module.main()
+        except SystemExit as exc:
+            if exc.code not in (None, 0):
+                raise
+        sys.stdout.flush()
+        return out.getvalue().decode("utf-8")
+    finally:
+        sys.stdin, sys.stdout, sys.argv = saved[:3]
+        os.environ.clear()
+        os.environ.update(saved[3])
+        sys.path.remove(str(path.parent))
+
+
 def hook(name, command):
-    out = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / name)], capture_output=True, text=True,
-                         encoding="utf-8",
-                         input=json.dumps({"tool_input": {"command": command, "timeout": 5}}, ensure_ascii=False), check=True).stdout
+    out = call_hook(name, json.dumps({"tool_input": {"command": command, "timeout": 5}}, ensure_ascii=False))
     return json.loads(out)["hookSpecificOutput"] if out.strip() else None
 
 
@@ -300,9 +350,7 @@ class Team(unittest.TestCase):
 
 class ReadGuard(unittest.TestCase):
     def run_guard(self, tool_input, env=None):
-        out = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / "workbench_read_guard.py")],
-                             input=json.dumps({"tool_input": tool_input}), capture_output=True, text=True,
-                             env=dict(os.environ, **(env or {})), check=True).stdout
+        out = call_hook("workbench_read_guard.py", json.dumps({"tool_input": tool_input}), dict(os.environ, **(env or {})))
         return json.loads(out)["hookSpecificOutput"] if out.strip() else None
 
     def test_large_whole_file_read_is_sent_back(self):
@@ -376,9 +424,8 @@ class ContextNote(unittest.TestCase):
         transcript.write_text(json.dumps({"message": {"usage": {"input_tokens": 130000}}}) + "\n")
         session = "test-" + "".join(c for c in folder.name if c.isalnum())  # the hook keeps only these
         payload = json.dumps({"transcript_path": str(transcript), "session_id": session})
-        run = lambda env=None: subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / "workbench_context.py")],
-                                              input=payload, capture_output=True, text=True,
-                                              env=dict(os.environ, WORKBENCH_STATE_DIR=str(folder), **(env or {}))).stdout
+        run = lambda env=None: call_hook("workbench_context.py", payload,
+                                         dict(os.environ, WORKBENCH_STATE_DIR=str(folder), **(env or {})))
         first = json.loads(run())["hookSpecificOutput"]
         self.assertEqual(first["hookEventName"], "UserPromptSubmit")
         self.assertIn("/handoff", first["additionalContext"])
@@ -449,10 +496,8 @@ class Hooks(unittest.TestCase):
             self.assertIsNone(hook("workbench_guard.py", command), command)
 
     def test_trim_skips_powershell(self):
-        out = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / "workbench_trim_tests.py")],
-                             input=b'{"tool_name":"PowerShell","tool_input":{"command":"pytest"}}',
-                             capture_output=True, check=True).stdout
-        self.assertEqual(out, b"")
+        out = call_hook("workbench_trim_tests.py", b'{"tool_name":"PowerShell","tool_input":{"command":"pytest"}}')
+        self.assertEqual(out, "")
 
     def test_trim_only_plain_test_commands(self):
         updated = hook("workbench_trim_tests.py", "pytest -q")["updatedInput"]
@@ -469,9 +514,7 @@ class Hooks(unittest.TestCase):
         return str(path)
 
     def call(self, name, data, env=None):
-        out = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / name)], input=json.dumps(data),
-                             capture_output=True, text=True, check=True, env=env).stdout
-        return out
+        return call_hook(name, json.dumps(data), env)
 
     def test_nudge_after_three_failures_in_a_row(self):
         def bash(n, error):

@@ -24,12 +24,37 @@ import workbench_read_guard as guard  # noqa: E402
 import workbench_trim_tests as trim  # noqa: E402
 
 
+def call_main(path, data, env):
+    """Run path's main() in this process (stdin `data`, os.environ = env); returns stdout bytes. A crash raises.
+    Same as running the file, minus a new Python start (0.5s+ each on Windows)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_inproc_" + Path(path).stem, str(path))
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.stdin, sys.stdout, sys.argv, os.environ.copy()
+    sys.path.insert(0, str(Path(path).parent))
+    out = io.BytesIO()
+    try:
+        os.environ.clear()
+        os.environ.update(env)
+        sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+        sys.stdout = io.TextIOWrapper(out, encoding="utf-8", newline="\n", write_through=True)
+        sys.argv = [str(path)]
+        spec.loader.exec_module(module)
+        if module.main():
+            raise AssertionError("main() failed")
+        sys.stdout.flush()
+        return out.getvalue()
+    finally:
+        sys.stdin, sys.stdout, sys.argv = saved[:3]
+        os.environ.clear()
+        os.environ.update(saved[3])
+
+
 class Trim(unittest.TestCase):
     def rewritten(self, command, mode="bypassPermissions", cwd=None, entry="cli", **extra):
         data = {"permission_mode": mode, "cwd": cwd, "tool_input": dict(extra, command=command)}
-        out = subprocess.run([sys.executable, str(HOOKS / "workbench_trim_tests.py")],
-                             input=json.dumps(data).encode(), env=dict(os.environ, CLAUDE_CODE_ENTRYPOINT=entry),
-                             capture_output=True, check=True).stdout
+        out = call_main(HOOKS / "workbench_trim_tests.py", json.dumps(data).encode(),
+                        dict(os.environ, CLAUDE_CODE_ENTRYPOINT=entry))
         return json.loads(out)["hookSpecificOutput"]["updatedInput"]["command"] if out else None
 
     def test_new_runners_are_wrapped(self):

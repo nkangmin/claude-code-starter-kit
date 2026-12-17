@@ -19,6 +19,38 @@ sys.path.insert(0, str(ROOT))
 import install  # noqa: E402
 
 
+def call_main(path, argv, data, env, cwd=None):
+    """Run path's main() in this process (stdin `data`, os.environ = env, optional cwd); returns (code, stdout bytes).
+    Same as running the file, minus a new Python start (0.5s+ each on Windows). A crash raises."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_inproc_" + Path(path).stem, str(path))
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.stdin, sys.stdout, sys.argv, os.environ.copy(), os.getcwd()
+    sys.path.insert(0, str(Path(path).parent))
+    out = io.BytesIO()
+    try:
+        os.environ.clear()
+        os.environ.update(env)
+        if cwd:
+            os.chdir(cwd)
+        sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+        sys.stdout = io.TextIOWrapper(out, encoding="utf-8", newline="\n", write_through=True)
+        sys.argv = [str(path)] + list(argv or [])
+        spec.loader.exec_module(module)
+        try:
+            code = module.main(*([list(argv)] if argv is not None else [])) or 0
+        except SystemExit as exc:
+            code = exc.code or 0
+        sys.stdout.flush()
+        return code, out.getvalue()
+    finally:
+        os.chdir(saved[4])
+        sys.stdin, sys.stdout, sys.argv = saved[:3]
+        os.environ.clear()
+        os.environ.update(saved[3])
+        sys.path.remove(str(Path(path).parent))
+
+
 class Engine(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -27,9 +59,9 @@ class Engine(unittest.TestCase):
         self.root.mkdir()
 
     def run_mb(self, *args, data=None):
-        done = subprocess.run([sys.executable, str(SCRIPT), *args, "--claude-dir", str(self.root)],
-                              input=json.dumps(data).encode("utf-8") if data is not None else b"", capture_output=True)
-        return done.returncode, json.loads(done.stdout.decode("utf-8"))
+        code, out = call_main(SCRIPT, [*args, "--claude-dir", str(self.root)],
+                              json.dumps(data).encode("utf-8") if data is not None else b"", os.environ)
+        return code, json.loads(out.decode("utf-8"))
 
     def skill(self, name, folder="skills"):
         path = self.root / folder / name
@@ -345,9 +377,9 @@ class ModeHooks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "mode").write_text(mode + "\n", encoding="utf-8")
             env = dict(os.environ, CLAUDE_CONFIG_DIR=tmp, WORKBENCH_DISABLED_HOOKS="")
-            done = subprocess.run([sys.executable, str(ROOT / "setup" / "hooks" / name)], env=env, check=True,
-                                  input=json.dumps(payload).encode("utf-8"), capture_output=True)
-        return done.stdout.decode("utf-8")
+            code, out = call_main(ROOT / "setup" / "hooks" / name, None, json.dumps(payload).encode("utf-8"), env)
+        self.assertEqual(code, 0)
+        return out.decode("utf-8")
 
     def test_data_mode_points_large_data_reads_at_the_profiler(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -433,10 +465,10 @@ class Batch(unittest.TestCase):
         return path
 
     def mb(self, *args, data=None, env=None):
-        done = subprocess.run([sys.executable, str(SCRIPT), *args, "--claude-dir", str(self.root)],
-                              input=json.dumps(data).encode("utf-8") if data is not None else b"",
-                              capture_output=True, env=env or self.env, cwd=str(self.project))
-        return done.returncode, json.loads(done.stdout.decode("utf-8"))
+        code, out = call_main(SCRIPT, [*args, "--claude-dir", str(self.root)],
+                              json.dumps(data).encode("utf-8") if data is not None else b"",
+                              env or self.env, cwd=str(self.project))
+        return code, json.loads(out.decode("utf-8"))
 
     def seed(self):
         self.item("pdf-maker", "Make PDF and docx office documents")

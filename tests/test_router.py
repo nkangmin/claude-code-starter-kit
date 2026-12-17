@@ -1,3 +1,5 @@
+import importlib
+import io
 import json
 import os
 import subprocess
@@ -8,6 +10,31 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent.parent / "setup" / "hooks"
 HOOK = HOOKS / "workbench_router.py"
+
+
+def run_in_process(data, env):
+    """workbench_router.main() on stdin `data` with os.environ = env; returns its stdout text. A crash raises.
+    Same as running the hook file, minus a new Python start (0.5s+ each on Windows)."""
+    saved = sys.stdin, sys.stdout, os.environ.copy()
+    sys.path.insert(0, str(HOOKS))
+    out = io.BytesIO()
+    try:
+        os.environ.clear()
+        os.environ.update(env)
+        sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+        sys.stdout = io.TextIOWrapper(out, encoding="utf-8", newline="\n", write_through=True)
+        try:
+            importlib.import_module("workbench_router").main()
+        except SystemExit as exc:
+            if exc.code not in (None, 0):
+                raise
+        sys.stdout.flush()
+        return out.getvalue().decode("utf-8")
+    finally:
+        sys.stdin, sys.stdout = saved[:2]
+        os.environ.clear()
+        os.environ.update(saved[2])
+        sys.path.remove(str(HOOKS))
 
 
 class Router(unittest.TestCase):
@@ -25,11 +52,10 @@ class Router(unittest.TestCase):
         full.pop("WORKBENCH_DISABLED_HOOKS", None)
         full.update(env)
         data = raw if raw is not None else json.dumps({"session_id": sid, "prompt": prompt}).encode()
-        out = subprocess.run([sys.executable, str(HOOK)], input=data, capture_output=True, env=full, timeout=30)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        if not out.stdout.strip():
+        out = run_in_process(data, full)
+        if not out.strip():
             return ""
-        body = json.loads(out.stdout)["hookSpecificOutput"]
+        body = json.loads(out)["hookSpecificOutput"]
         self.assertEqual(body["hookEventName"], "UserPromptSubmit")
         return body["additionalContext"]
 

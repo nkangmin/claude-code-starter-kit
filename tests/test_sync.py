@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 import install  # noqa: E402
 sys.path.insert(0, str(ROOT / "tools"))
 import sync_copies  # noqa: E402
+sys.path.insert(0, str(SETUP / "hooks"))
 
 KEYS = ("STATUS:", "OWNED_FILES:", "FACTS/DIFF_SUMMARY:", "TEST_RESULT:", "OPEN_RISKS/NEXT:")
 

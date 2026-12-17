@@ -83,7 +83,7 @@ def hidden_test(source):
     return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests"])
 
 
-def trial(task, model, timeout, keep=None, label="", vanilla=False, plugin=None, allow=None):
+def trial(task, model, timeout, keep=None, label="", vanilla=False, plugin=None, allow=None, no_plan_gate=False):
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp) / "work"
         shutil.copytree(Path(task["dir"]).expanduser(), work, ignore=IGNORE, symlinks=True)
@@ -94,6 +94,8 @@ def trial(task, model, timeout, keep=None, label="", vanilla=False, plugin=None,
             feed = {"input": command.pop(2).encode("utf-8")}
         # a plugin under test must add its rules even if ~/.claude (excluded by vanilla) already has them
         env = dict(os.environ, WORKBENCH_FORCE_RULES="1") if plugin and vanilla else None
+        if no_plan_gate:  # headless runs have nobody to approve a plan; the L3 rule text stays, only the edit block goes
+            env = dict(env or os.environ, WORKBENCH_DISABLED_HOOKS="orchestrate")
         try:
             run = subprocess.run(command, cwd=work, capture_output=True, timeout=timeout, env=env, **feed)
             answer = run.stdout.decode("utf-8", "replace")
@@ -124,6 +126,8 @@ def main(argv=None):
                     help="leave out ~/.claude settings and rules (setting sources project,local) for an on/off comparison")
     ap.add_argument("--plugin-dir", help="load this plugin for every trial")
     ap.add_argument("--allow", help="extra allowed tools, for example 'Bash(python3 -m unittest *)'")
+    ap.add_argument("--no-plan-gate", action="store_true",
+                    help="turn off only the orchestrate hook (it blocks L3 edits until a user approves a plan; headless has none)")
     ap.add_argument("--out", help="append one JSON line per trial (task, model, passed, tokens, cost, turns)")
     args = ap.parse_args(argv)
     if args.hidden_test:
@@ -145,7 +149,8 @@ def main(argv=None):
     results, everything = {}, []
     for task in tasks:
         trials = [trial(task, args.model, args.timeout, args.keep, "%s-%d" % (task["id"], i + 1), args.vanilla,
-                        args.plugin_dir and str(Path(args.plugin_dir).resolve()), args.allow) for i in range(args.k)]
+                        args.plugin_dir and str(Path(args.plugin_dir).resolve()), args.allow,
+                        args.no_plan_gate) for i in range(args.k)]
         results[task["id"]] = [passed for passed, _ in trials]
         everything += trials
         tokens, cost, turns = summary(trials)

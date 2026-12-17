@@ -97,10 +97,13 @@ class ProfileTest(unittest.TestCase):
     def test_sqlite_wal_creates_nothing(self):
         path, db = self.wal_database("w.db")
         db.close()
+        before = sorted(os.listdir(self.tmp.name))  # Apple's SQLite keeps -wal/-shm after close
+        self.assertIn("w.db", before)
+        self.assertTrue(set(before) <= {"w.db", "w.db-wal", "w.db-shm"}, before)
         code, out, err = self.run_main(path)
         self.assertEqual(code, 0, err)
         self.assertIn("rows: 1", out)
-        self.assertEqual(os.listdir(self.tmp.name), ["w.db"])
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), before)
 
     def test_sqlite_wal_without_shm_is_refused(self):
         path, db = self.wal_database("w.db")

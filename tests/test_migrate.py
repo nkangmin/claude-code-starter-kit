@@ -1,4 +1,5 @@
 import contextlib
+import shutil
 import io
 import json
 import os
@@ -17,14 +18,42 @@ OLD = install.OLD
 
 
 class Old(unittest.TestCase):
+    _fresh = None
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve() / "claude"
-        self.run_install("--apply", "--agents", "--lang", "en")
+        cache = Old._fresh
+        if cache is None:  # one real install, copied for each test
+            self.run_install("--apply", "--agents", "--lang", "en")
+            Old._fresh = Path(tempfile.mkdtemp())
+            shutil.copytree(self.root, Old._fresh / "claude")
+            import atexit
+            atexit.register(shutil.rmtree, str(Old._fresh), True)
+        else:
+            shutil.copytree(cache / "claude", self.root)
         self.to_old_layout()
 
     def run_install(self, *args):
+        """install.main in this process (a new Python costs 0.6s on Windows); same result shape as subprocess.run."""
+        saved = os.environ.copy()
+        out, err = io.StringIO(), io.StringIO()
+        code = 0
+        try:
+            for k in list(os.environ):
+                if k.startswith(("WORKBENCH_", OLD.upper() + "_")):
+                    del os.environ[k]
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    code = install.main([*args, "--claude-dir", str(self.root)]) or 0
+                except SystemExit as exc:
+                    code = exc.code or 0
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
+
+    def run_cli(self, *args):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("WORKBENCH_", OLD.upper() + "_"))}
         env["PYTHONUTF8"] = "1"
         return subprocess.run([sys.executable, str(ROOT / "install.py"), *args, "--claude-dir", str(self.root)],
@@ -66,7 +95,7 @@ class Migrate(Old):
     def test_dry_run_and_check_write_nothing(self):
         before = self.snapshot()
         self.assertEqual(self.run_install().returncode, 0)
-        check = self.run_install("--check")
+        check = self.run_cli("--check")
         self.assertEqual(check.returncode, 1)
         self.assertIn("old name", check.stdout)
         self.assertEqual(self.snapshot(), before)
